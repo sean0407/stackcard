@@ -76,13 +76,16 @@ function drawDetail(id){
   if(!c){v.innerHTML='<p class="empty">'+esc(st.ready?t('cardGone'):t('loading'))+'</p><p><a href="#cards">← '+esc(t('backToBox'))+'</a></p>';return}
   if(v.contains(document.activeElement)&&document.activeElement.matches('input,textarea')){v.dataset.pending='1';return} // 正在打字時不重畫，離開後再更新
   v.dataset.pending='';
+  /* 重畫時保留還沒存的輸入（備註、分組、標籤、提醒） */
+  const keep=v.dataset.id===id?[...v.querySelectorAll('textarea,input')].filter(i=>i.id||i.dataset.x).filter(i=>i.value!==i.defaultValue).map(i=>[i.id?'#'+i.id:'[data-x='+i.dataset.x+']',i.value]):[];
+  v.dataset.id=id;
   const pic=side=>{const s=imgSrc(c,side);return s?'<button class="picbtn" data-zoom="'+esc(s)+'"><img src="'+esc(s)+'" alt="'+esc(t(side==='f'?'front':'back'))+'" data-thumb="'+(side==='f'?esc(c.thumb):'')+'"></button><span class="small">'+esc(t(side==='f'?'front':'back'))+'</span>':''};
-  const first=SC.parts(c.mobile)[0]||SC.parts(c.phone)[0],mail=SC.parts(c.email)[0];
+  const first=SC.parts(c.mobile)[0]||SC.parts(c.phone)[0],mail=(SC.parts(c.email)[0]||'').replace(/[?&#\s].*$/,'');
   const act=(href,label,text)=>'<a class="act" href="'+esc(href)+'"'+(href.startsWith('https:')?' target="_blank" rel="noopener"':'')+'><b>'+esc(label)+'</b><span>'+esc(text)+'</span></a>';
   const acts=[first?act('tel:'+tel(first),t('call'),first):'',mail?act('mailto:'+mail,t('mail'),mail):'',c.address?act(SC.mapUrl(c.address),t('map'),c.address):''].join('');
   const val=(k,v)=>{
     if(/mobile|phone|fax/.test(k))return SC.parts(v).map(p=>k==='fax'?esc(p):'<a href="tel:'+esc(tel(p))+'">'+esc(p)+'</a>').join('<br>');
-    if(k==='email')return SC.parts(v).map(p=>'<a href="mailto:'+esc(p)+'">'+esc(p)+'</a>').join('<br>');
+    if(k==='email')return SC.parts(v).map(p=>'<a href="mailto:'+esc(p.replace(/[?&#\s].*$/,''))+'">'+esc(p)+'</a>').join('<br>');
     if(k==='website')return SC.parts(v).map(p=>{const u=https(p);return u?'<a href="'+esc(u)+'" target="_blank" rel="noopener">'+esc(p)+'</a>':esc(p)}).join('<br>');
     if(k==='address')return '<a href="'+esc(SC.mapUrl(v))+'" target="_blank" rel="noopener">'+esc(v)+'</a>';
     return esc(v).replace(/\n/g,'<br>');
@@ -107,6 +110,7 @@ function drawDetail(id){
      +'<div class="row"><button class="btn sm" id="rSave">'+esc(t('remindSave'))+'</button>'+(r&&!r.done?'<button class="btn sm ghost" id="rIcs">'+esc(t('remindIcs'))+'</button><button class="btn sm ghost" id="rDone">'+esc(t('remindDone'))+'</button>':'')+'</div></div>'
    +'<div class="row"><button class="btn" id="dEdit">'+esc(t('edit'))+'</button><button class="btn ghost" id="dVcf">'+esc(t('copyVcard'))+'</button><button class="btn ghost danger" id="dDel">'+esc(t('delete'))+'</button></div>'
    +'<p class="small">'+esc(t('createdAt',{d:c.createdAt?SC.fmtDate(c.createdAt):'-'}))+'</p></div></div>';
+  keep.forEach(([q,val])=>{const i=v.querySelector(q);if(i)i.value=val});
   v.querySelectorAll('.dpics img').forEach(im=>im.onerror=()=>{if(im.dataset.thumb&&im.src!==im.dataset.thumb){im.src=im.dataset.thumb}else{im.closest('.picbtn').outerHTML='<div class="nopic small">'+esc(t('imgMissing'))+'</div>'}});
 }
 SC.drawDetail=drawDetail;
@@ -115,7 +119,7 @@ SC.curDetail=()=>curId;
 async function setRemind(c){
   const at=SC.fromLocalInput($('rAt').value),text=$('rText').value.trim();
   if(!Number.isFinite(at)){SC.toast(t('remindNeedTime'));return}
-  if(await SC.patchCard(c.id,{remind:{at,text,done:false}})){SC.toast(t('remindSet'));SC.offerIcs(SC.card(c.id)||{...c,remind:{at,text,done:false}})}
+  if(await SC.patchCard(c.id,{remind:{at,text,done:false}}))SC.toast(t('remindSet'));
 }
 SC.offerIcs=c=>{if(!c||!c.remind)return;SC.download('stackcard-'+SC.dn(c).replace(/[\\/:*?"<>|\s]+/g,'_').slice(0,40)+'.ics',SC.ics(c),{okMsg:t('icsSaved')})};
 SC.toggleStar=c=>SC.patchCard(c.id,{star:!c.star});
@@ -145,7 +149,7 @@ SC.openEdit=c=>{
 async function reocr(c){
   const btn=$('reocr');if(!btn)return;btn.disabled=true;const old=btn.textContent;btn.textContent=t('st_run');
   try{
-    const blobs=[];for(const s of ['f','b'])if(c.img[s]){const r=await fetch(SC.blobUrl(c.img[s]));if(!r.ok)throw{code:'read'};blobs.push(await r.blob())}
+    const blobs=[];for(const s of ['f','b'].slice(0,Math.max(1,(SC.cap.images&&SC.cap.images.maxCount)||2)))if(c.img[s]){const r=await fetch(SC.blobUrl(c.img[s]));if(!r.ok)throw{code:'read'};blobs.push(await r.blob())}
     const v=await SC.cap.sample.json(SC.scan.prompt(blobs.length),{images:blobs,modelTier:'default',effort:'low',cache:false});
     const f=SC.cleanFields(v&&v.fields&&typeof v.fields==='object'?v.fields:v);
     if(!SC.FIELDS.some(k=>f[k]))throw{code:'empty'};
@@ -155,7 +159,7 @@ async function reocr(c){
     const d=SC.dialog({title:t('reocrTitle'),wide:true,html:'<p class="small">'+esc(t('reocrHint'))+'</p><div class="cmp">'+diff.map(k=>'<label class="cmprow"><input type="checkbox" data-k="'+k+'"'+(f[k]?' checked':'')+'><b>'+esc(t('f_'+k))+'</b><span class="old">'+esc(c[k]||'—')+'</span><span class="new">'+esc(f[k]||'—')+'</span></label>').join('')+'</div><div class="row"><button class="btn red" id="rcApply">'+esc(t('reocrApply'))+'</button><button class="btn ghost" id="rcCancel">'+esc(t('cancel'))+'</button></div>'});
     d.el.querySelector('#rcCancel').onclick=d.close;
     d.el.querySelector('#rcApply').onclick=async()=>{const ch={};d.el.querySelectorAll('[data-k]:checked').forEach(i=>{ch[i.dataset.k]=f[i.dataset.k]});if(!Object.keys(ch).length){d.close();return}if(await SC.patchCard(c.id,ch)){d.close();SC.toast(t('updated'))}};
-  }catch(e){const code=e&&e.code;SC.toast(code==='read'?t('imgMissing'):code==='empty'?t('e_empty'):code==='rate_limited'?t('e_rate'):(code==='not_granted'||code==='sampling_disabled')?t('e_noai'):t('e_net'))}
+  }catch(e){const code=e&&e.code;SC.toast(code==='read'?t('imgMissing'):t(SC.scan.errKey(code)))}
   finally{if(document.contains(btn)){btn.disabled=false;btn.textContent=old}}
 }
 
@@ -202,10 +206,10 @@ function openGroups(){
   const d=SC.dialog({title:t('manageGroups'),html:draw()});
   const redraw=()=>{d.el.innerHTML=draw()};
   const rewrite=async(from,to)=>{for(const c of st.cards.filter(c=>c.groups.includes(from))){const gs=c.groups.filter(g=>g!==from);if(to)gs.push(to);await SC.patchCard(c.id,{groups:SC.list(gs)})}
-    await SC.saveMe({groups:SC.list(st.me.groups.filter(g=>g!==from).concat(to?[to]:[]))});if(ui.group===from)ui.group=to||'';redraw();drawList()};
+    await SC.saveMe(me=>({groups:SC.list(me.groups.filter(g=>g!==from).concat(to?[to]:[]))}));if(ui.group===from)ui.group=to||'';redraw();drawList()};
   d.el.addEventListener('click',async e=>{
     const b=e.target.closest('button');if(!b)return;
-    if(b.id==='gAdd'){const v=SC.splitList(d.el.querySelector('#gNew').value)[0];if(!v)return;await SC.saveMe({groups:SC.list([...st.me.groups,v])});redraw();drawList()}
+    if(b.id==='gAdd'){const v=SC.splitList(d.el.querySelector('#gNew').value)[0];if(!v)return;await SC.saveMe(me=>({groups:SC.list([...me.groups,v])}));redraw();drawList()}
     else if(b.dataset.ren!=null){const from=b.dataset.ren;const li=b.closest('li');li.innerHTML='<input value="'+esc(from)+'" maxlength="40"><span class="row"><button class="btn sm" data-ok="1">'+esc(t('save'))+'</button></span>';const inp=li.querySelector('input');inp.focus();
       li.querySelector('[data-ok]').onclick=async()=>{const to=SC.splitList(inp.value)[0];if(to&&to!==from)await rewrite(from,to);else redraw()}}
     else if(b.dataset.delg!=null){const g=b.dataset.delg;if(b.dataset.sure){await rewrite(g,'');SC.toast(t('groupDeleted',{g}))}else{b.dataset.sure='1';b.textContent=t('confirmDelete');b.classList.add('red')}}

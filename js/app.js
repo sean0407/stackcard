@@ -34,7 +34,8 @@ function redraw(){
 async function connect(){
   const C=window.claude;
   if(C&&typeof C.use==='function'){
-    const use=n=>{try{return Promise.resolve(C.use(n)).catch(()=>null)}catch(_){return Promise.resolve(null)}};
+    /* 每項功能最多等 15 秒，連不上就當作沒有，不會一直停在「等待 AI」 */
+    const use=n=>{try{return Promise.race([Promise.resolve(C.use(n)).catch(()=>null),new Promise(r=>setTimeout(()=>r(null),15000))])}catch(_){return Promise.resolve(null)}};
     try{
       const [s,d,u,a,dl]=await Promise.all(['sample','db','user','assets','downloads'].map(use));
       SC.cap.downloads=dl||null;SC.cap.assets=a||null;

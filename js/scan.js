@@ -41,7 +41,7 @@ const ERR={
   not_granted:'e_noai',sampling_disabled:'e_noai',not_declared:'e_noai',capability_disabled:'e_noai',capability_removed:'e_noai',images_unavailable:'e_noai',
   rate_limited:'e_rate',session_expired:'e_session',image_rejected:'e_image',refused:'e_refused',
   invalid_json:'e_format',empty_completion:'e_format',prompt_too_large:'e_image',invalid_request:'e_format',transform_error:'e_format',queue_overflow:'e_net',
-  not_card:'e_notcard',empty:'e_empty',cancelled:'e_cancel',read:'e_read',offline:'e_offline',upstream_error:'e_net'
+  not_card:'e_notcard',empty:'e_empty',cancelled:'e_cancel',timeout:'e_net',read:'e_read',offline:'e_offline',upstream_error:'e_net'
 };
 const STOP_ALL=new Set(['e_noai','e_rate','e_session']);
 const canAI=()=>!!(SC.cap.sample&&SC.cap.images);
@@ -126,6 +126,7 @@ async function buildSides(it,useGeo){
       if(old){URL.revokeObjectURL(old.urlC);if(old.urlP!==old.urlC)URL.revokeObjectURL(old.urlP)}
     }catch(_){/* 讀不到就不放圖，名片資料照樣可以存 */}
   }
+  if(!it.cardId)SC.gcAssets(Object.values(it.up||{}));/* 照片換了，舊的上傳檔沒用了 */
   it.up={};
 }
 function fail(it,code){
@@ -135,12 +136,15 @@ function fail(it,code){
   draw(it);
 }
 async function run(it){
-  it.status='run';it.t0=Date.now();it.ctl=new AbortController();draw(it);progress();
+  it.status='run';it.t0=Date.now();const ctl=it.ctl=new AbortController();draw(it);progress();
+  const to=setTimeout(()=>ctl.abort('timeout'),120000);/* 兩分鐘沒回應就算失敗，不會一直停在辨識中 */
+  const stop=new Promise((_,rej)=>ctl.signal.addEventListener('abort',()=>rej({})));
   const imgs=[it.raw.f.ai,it.raw.b&&it.raw.b.ai].filter(Boolean).slice(0,Math.max(1,(SC.cap.images&&SC.cap.images.maxCount)||2));
   let v;
-  try{v=await SC.cap.sample.json(prompt(imgs.length),{images:imgs,signal:it.ctl.signal,modelTier:'default',effort:'low'})}
-  catch(e){if(items.includes(it))fail(it,(e&&e.code)||'upstream_error');return}
-  if(!items.includes(it))return;
+  try{v=await Promise.race([SC.cap.sample.json(prompt(imgs.length),{images:imgs,signal:ctl.signal,modelTier:'default',effort:'low'}),stop])}
+  catch(e){clearTimeout(to);if(items.includes(it)&&it.ctl===ctl)fail(it,ctl.signal.aborted?(ctl.signal.reason==='timeout'?'timeout':'cancelled'):(e&&typeof e.code==='string'&&e.code)||'upstream_error');return}
+  clearTimeout(to);
+  if(!items.includes(it)||it.ctl!==ctl)return;
   it.ms=Date.now()-it.t0;it.ctl=null;
   if(!v||typeof v!=='object'||Array.isArray(v)){fail(it,'invalid_json');return}
   if(v.isCard===false){fail(it,'not_card');return}
@@ -177,7 +181,8 @@ async function save(it){
   }
   const now=Date.now();
   const body={...d,groups:it.groups,tags:it.tags,star:false,remind:null,img,thumb,createdAt:now,updatedAt:now};
-  const ok=items.includes(it)&&await SC.saveCard(SC.newId(),body);
+  it.cardId=it.cardId||SC.newId();/* 重試用同一個 id，不會多出一筆 */
+  const ok=items.includes(it)&&await SC.saveCard(it.cardId,body);
   it.saving=false;
   if(ok){const name=SC.dn(d);removeItem(it);SC.toast(had&&lost?t('savedNoImg',{name}):t('savedOne',{name}))}
   else if(items.includes(it))draw(it);
@@ -195,7 +200,7 @@ function bind(){
   q.addEventListener('change',e=>{const tg=e.target;if(tg.dataset.a!=='crop')return;const it=find(tg.dataset.k);if(!it)return;it.useCrop=tg.checked;const im=$('q-'+it.key).querySelector('.picbtn img');if(im)im.src=picOf(it,it.side)});
   q.addEventListener('click',async e=>{
     const b=e.target.closest('[data-a]');if(!b||b.tagName==='INPUT')return;const it=find(b.dataset.k);if(!it)return;const a=b.dataset.a;
-    if(a==='drop')removeItem(it);
+    if(a==='drop'){removeItem(it);if(!it.cardId)SC.gcAssets(Object.values(it.up||{}))}
     else if(a==='cancel'){if(it.ctl)it.ctl.abort()}
     else if(a==='retry'){if(!canAI()){draw(it);return}it.status='wait';draw(it);progress();pump()}
     else if(a==='manual'){it.status='prep';draw(it);await buildSides(it,false);if(!items.includes(it))return;it.status='done';draw(it);progress()}
@@ -228,9 +233,11 @@ function bind(){
   ['dragenter','dragover'].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.add('over')}));
   ['dragleave','drop'].forEach(n=>drop.addEventListener(n,e=>{e.preventDefault();drop.classList.remove('over')}));
   drop.addEventListener('drop',e=>addFiles([...(e.dataTransfer?.files||[])]));
+  /* 拖偏了也不要讓瀏覽器直接打開圖片、蓋掉整頁 */
+  ['dragover','drop'].forEach(n=>window.addEventListener(n,e=>{if(!drop.contains(e.target))e.preventDefault()}));
   $('manual').onclick=()=>{const it=newItem({status:'done'});items.unshift(it);const e=el(it);$('queue').prepend(e);redrawAll();e.scrollIntoView({block:'nearest'});e.querySelector('input')?.focus()};
   SC.on('data',()=>items.filter(x=>x.status==='done').forEach(x=>{const h=$('q-'+x.key)?.querySelector('.duphint');if(h)h.innerHTML=SC.dupHTML(x.data,null)}));
   SC.on('lang',redrawAll);
 }
-SC.scan={addFiles,items,bind,prompt,run:pump,_draw:draw};
+SC.scan={errKey:c=>ERR[c]||'e_net',addFiles,items,bind,prompt,run:pump,_draw:draw};
 })();

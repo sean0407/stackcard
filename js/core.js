@@ -81,7 +81,7 @@ function memoryStore(){
 function dbStore(db,uid){
   const col=db.collection('data/users/'+uid);
   return{kind:'db',
-    listen(f,onErr){return col.onSnapshot(s=>f(s.docs.map(d=>({id:d.id,data:d.data()})),!s.metadata.fromCache),onErr)},
+    listen(f,onErr){return col.onSnapshot(s=>f(s.docs.map(d=>({id:d.id,data:d.data()})),!(s.metadata&&s.metadata.fromCache)),onErr)},
     set:(id,b)=>col.doc(id).set(b),update:(id,f)=>col.doc(id).update(f),del:id=>col.doc(id).delete()};
 }
 let store=memoryStore(),unlisten=null;
@@ -89,38 +89,45 @@ function onDocs(docs,confirmed){
   const cards=[];let me=null;
   for(const {id,data} of docs){if(!data)continue;if(id==='_me')me=data;else if(id[0]!=='_')cards.push(SC.normCard(id,data))}
   st.cards=cards;if(me)st.me=normMe(me);
-  if(confirmed&&!st.ready){st.ready=true;st.loadNote=''}
+  if(confirmed&&!st.ready){st.ready=true;st.loadNote='';if(pendUse){const n=pendUse;pendUse=0;SC.countUse(n)}}
   SC.emit('data');
 }
 SC.startMemory=()=>{st.cloud=false;unlisten=store.listen(onDocs)};
 SC.startCloud=async(db,uid)=>{
   const old=store;const next=dbStore(db,uid);
   if(unlisten)unlisten();
-  for(const [id,data] of old.docs||[]){try{await next.set(id,data)}catch(_){}}
+  for(const [id,data] of old.docs||[]){if(id[0]==='_')continue;try{await next.set(id,data)}catch(_){}}
   store=next;st.cloud=true;st.ready=false;SC.emit('data');
   const timer=setTimeout(()=>{if(!st.ready){st.loadNote=t('loadSlow');SC.emit('data')}},10000);
   unlisten=store.listen((d,ok)=>{if(ok)clearTimeout(timer);onDocs(d,ok)},()=>{clearTimeout(timer);st.ready=true;st.loadNote=t('loadLost');SC.emit('data')});
 };
-const fit=b=>JSON.stringify(b).length>240000?{...b,thumb:''}:b;
+const fit=b=>new Blob([JSON.stringify(b)]).size>240000?{...b,thumb:''}:b;
 function errMsg(e){const c=e&&e.code;return c==='quota_exceeded'?t('errQuota'):c==='resource_exhausted'?t('errBusy'):(c==='revoked'||c==='not_granted')?t('errOffline'):t('errSave')}
 SC.saveCard=async(id,body)=>{try{await inOrder(id,()=>store.set(id,fit(body)));return true}catch(e){SC.toast(errMsg(e));return false}};
 SC.patchCard=async(id,f)=>{try{await inOrder(id,()=>store.update(id,{...f,updatedAt:Date.now()}));return true}catch(e){SC.toast(errMsg(e));return false}};
 SC.removeCard=async id=>{try{await inOrder(id,()=>store.del(id));return true}catch(e){SC.toast(errMsg(e));return false}};
-SC.saveMe=async patch=>{const m={...st.me,...patch};try{await inOrder('_me',()=>store.set('_me',m));st.me=normMe(m);return true}catch(e){SC.toast(errMsg(e));return false}};
+/* 在寫入佇列裡才讀最新的 st.me 再合併，避免兩筆寫入互相蓋掉 */
+SC.saveMe=async patch=>{try{await inOrder('_me',async()=>{const m={...st.me,...(typeof patch==='function'?patch(st.me):patch)};await store.set('_me',m);st.me=normMe(m)});return true}catch(e){SC.toast(errMsg(e));return false}};
 SC.card=id=>st.cards.find(c=>c.id===id);
 /* 預留免費額度計數（v1 不限制，只記錄每月辨識張數） */
-SC.countUse=()=>{const m=new Date().getFullYear()+'-'+String(new Date().getMonth()+1).padStart(2,'0');const u=st.me.usage.m===m?st.me.usage.n+1:1;SC.saveMe({usage:{m,n:u}})};
+let pendUse=0;
+SC.countUse=(k=1)=>{if(st.cloud&&!st.ready){pendUse+=k;return}/* 雲端資料還沒到時先記著，避免用預設值蓋掉 */
+  const m=new Date().getFullYear()+'-'+String(new Date().getMonth()+1).padStart(2,'0');SC.saveMe(me=>({usage:{m,n:(me.usage&&me.usage.m===m?me.usage.n:0)+k}}))};
 /* 刪除名片後，復原時限過了才刪掉沒有其他名片使用的原圖 */
 SC.gcAssets=ids=>{const A=SC.cap.assets;if(!A)return;const used=new Set(st.cards.flatMap(c=>[c.img.f,c.img.b]));ids.filter(id=>id&&!used.has(id)).forEach(id=>{A.delete(id).catch(()=>{})})};
 
 /* ---------- 提示訊息 ---------- */
-let tt=null,undoFn=null,expireFn=null;
-function endToast(){clearTimeout(tt);const ex=expireFn;expireFn=null;undoFn=null;$('toast').hidden=true;if(ex)ex()}
+/* 「復原」有自己的計時；一般提示出現時不會提早結束復原，只暫時換掉文字 */
+let tt=null,ut=null,undoFn=null,expireFn=null,undoMsg='';
+function endUndo(){clearTimeout(ut);const ex=expireFn;expireFn=null;undoFn=null;undoMsg='';$('tbtn').hidden=true;if(ex)ex()}
+function endToast(){clearTimeout(tt);if(undoFn){$('tmsg').textContent=undoMsg;$('tbtn').hidden=false;return}$('toast').hidden=true}
 SC.toast=(msg,undo,onExpire)=>{
-  endToast();$('tmsg').textContent=msg;undoFn=undo||null;expireFn=onExpire||null;$('tbtn').hidden=!undo;$('toast').hidden=false;
-  tt=setTimeout(endToast,undo?8000:3800);
+  clearTimeout(tt);
+  if(undo){endUndo();undoFn=undo;expireFn=onExpire||null;undoMsg=msg;ut=setTimeout(()=>{endUndo();$('toast').hidden=true},8000)}
+  else tt=setTimeout(endToast,3800);
+  $('tmsg').textContent=msg;$('tbtn').hidden=!undoFn;$('toast').hidden=false;
 };
-document.addEventListener('DOMContentLoaded',()=>{$('tbtn').onclick=()=>{const f=undoFn;expireFn=null;endToast();if(f)f()}});
+document.addEventListener('DOMContentLoaded',()=>{$('tbtn').onclick=()=>{const f=undoFn;expireFn=null;endUndo();clearTimeout(tt);$('toast').hidden=true;if(f)f()}});
 
 /* ---------- 對話框（可疊加） ---------- */
 const stack=[];
@@ -167,7 +174,7 @@ SC.download=async(filename,data,{copyText,okMsg}={})=>{
 
 /* ---------- 格式：vCard ---------- */
 const vEsc=s=>String(s||'').replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/[,;]/g,m=>'\\'+m);
-const parts=s=>String(s||'').split(/\s*\/\s*/).map(x=>x.trim()).filter(Boolean);
+const parts=s=>String(s||'').split(/\s+\/\s+|\s*[\n；;]\s*/).map(x=>x.trim()).filter(Boolean);
 SC.parts=parts;
 SC.vcard=c=>{
   const L=['BEGIN:VCARD','VERSION:3.0','FN:'+vEsc(c.name||c.nameAlt||c.company||c.email||c.mobile||'Contact'),'N:'+vEsc(c.name||c.nameAlt)+';;;;'];

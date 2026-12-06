@@ -132,7 +132,7 @@ main{padding:clamp(18px,3vw,40px) max(4vw,14px) 40px;max-width:1240px;margin:0 a
 .sub{color:var(--mute);font-size:14px}
 .ct{font-size:14px;overflow-wrap:anywhere}
 .tg{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
-.starb{font:inherit;font-size:22px;width:44px;height:44px;border:0;background:transparent;color:var(--line);cursor:pointer;border-radius:var(--r)}
+.starb{font:inherit;font-size:22px;width:44px;height:44px;border:0;background:transparent;color:var(--mute);cursor:pointer;border-radius:var(--r)}
 .starb.on{color:var(--acc)}
 .starb:hover{color:var(--acc)}
 #filterNote:empty{display:none}
@@ -170,7 +170,7 @@ main{padding:clamp(18px,3vw,40px) max(4vw,14px) 40px;max-width:1240px;margin:0 a
 
 /* 對話框 */
 .ov{position:fixed;inset:0;z-index:30;background:rgba(15,15,18,.55);display:grid;place-items:center;padding:14px}
-.dlg{background:var(--bg);color:var(--ink);border-radius:var(--r);width:min(620px,100%);max-height:calc(100vh - 28px);overflow:auto;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.dlg{background:var(--bg);color:var(--ink);border-radius:var(--r);width:min(620px,100%);max-height:calc(100vh - 28px);max-height:calc(100dvh - 28px);overflow:auto;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.3)}
 .dlg.wide{width:min(900px,100%)}
 .dh{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:1}
 .x{font:inherit;font-size:26px;line-height:1;width:44px;height:44px;border:0;background:transparent;color:var(--ink);cursor:pointer;border-radius:var(--r);flex:none}
@@ -179,7 +179,7 @@ main{padding:clamp(18px,3vw,40px) max(4vw,14px) 40px;max-width:1240px;margin:0 a
 .ov.white{background:#fff}
 .ov.white .dlg{background:#fff;color:#1b1b1f;box-shadow:none}
 .ov.white .dh{background:#fff;border-color:#e3e1dc}.ov.white .x{color:#1b1b1f}
-.zoomwrap{overflow:auto;max-height:calc(100vh - 140px);background:var(--sunk);border-radius:var(--r)}
+.zoomwrap{overflow:auto;max-height:calc(100vh - 140px);max-height:calc(100dvh - 140px);background:var(--sunk);border-radius:var(--r)}
 .zoomwrap img{display:block;width:100%;height:auto;cursor:zoom-in}
 .zoomwrap img.big{width:auto;max-width:none;cursor:zoom-out}
 .qrfull{display:grid;justify-items:center;gap:6px;text-align:center;color:#1b1b1f}
