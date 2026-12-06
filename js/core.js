@@ -96,7 +96,9 @@ SC.startMemory=()=>{st.cloud=false;unlisten=store.listen(onDocs)};
 SC.startCloud=async(db,uid)=>{
   const old=store;const next=dbStore(db,uid);
   if(unlisten)unlisten();
-  for(const [id,data] of old.docs||[]){if(id[0]==='_')continue;try{await next.set(id,data)}catch(_){}}
+  /* 連線前新增的名片搬到雲端，失敗重試一次；仍失敗就告訴使用者 */
+  let lost=0;for(const [id,data] of old.docs||[]){if(id[0]==='_')continue;try{await next.set(id,data)}catch(_){try{await next.set(id,data)}catch(_){lost++}}}
+  if(lost)setTimeout(()=>SC.toast(t('migrateFail',{n:lost})),500);
   store=next;st.cloud=true;st.ready=false;SC.emit('data');
   const timer=setTimeout(()=>{if(!st.ready){st.loadNote=t('loadSlow');SC.emit('data')}},10000);
   unlisten=store.listen((d,ok)=>{if(ok)clearTimeout(timer);onDocs(d,ok)},()=>{clearTimeout(timer);st.ready=true;st.loadNote=t('loadLost');SC.emit('data')});
@@ -134,7 +136,7 @@ const stack=[];
 SC.dialog=({title,html,wide,full,onClose})=>{
   const ov=document.createElement('div');ov.className='ov'+(full?' full':'');
   ov.innerHTML='<div class="dlg'+(wide?' wide':'')+'" role="dialog" aria-modal="true"><div class="dh"><h2></h2><button class="x" type="button"></button></div><div class="dbody"></div></div>';
-  ov.querySelector('h2').textContent=title||'';const x=ov.querySelector('.x');x.textContent='×';x.setAttribute('aria-label',t('close'));
+  const hid='dh'+Math.random().toString(36).slice(2,8);ov.querySelector('h2').id=hid;ov.querySelector('.dlg').setAttribute('aria-labelledby',hid);ov.querySelector('h2').textContent=title||'';const x=ov.querySelector('.x');x.textContent='×';x.setAttribute('aria-label',t('close'));
   const body=ov.querySelector('.dbody');body.innerHTML=html||'';
   const back=document.activeElement;let down=false,closed=false;
   const api={el:body,ov,close(){if(closed)return;closed=true;ov.remove();const i=stack.indexOf(api);if(i>=0)stack.splice(i,1);if(!stack.length)document.body.classList.remove('lock');if(back&&back.focus&&document.contains(back))back.focus();onClose&&onClose()}};
@@ -158,7 +160,9 @@ SC.copy=async(text,okMsg)=>{
 SC.download=async(filename,data,{copyText,okMsg}={})=>{
   const dl=SC.cap.downloads;
   if(!dl){
-    // 不在 claude.ai 時（本機測試），用瀏覽器下載；文字檔另外提供複製
+    // 在 claude.ai 裡卻拿不到下載功能：不自己下載，文字檔改成複製
+    if(window.claude){if(copyText!=null)SC.copy(copyText,t('copiedInstead'));else SC.toast(t('dlFail'));return false}
+    // 不在 claude.ai 時（本機測試），用瀏覽器下載
     try{const blob=data instanceof Blob?data:new Blob([data],{type:'text/plain;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);SC.toast(okMsg||t('dlStarted'));return true}
     catch(_){if(copyText!=null)SC.copy(copyText,t('copiedInstead'));return false}
   }

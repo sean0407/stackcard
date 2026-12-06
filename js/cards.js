@@ -192,8 +192,9 @@ function mergeGroup(g){
     out.createdAt=Math.min(...g.map(c=>c.createdAt||Date.now()));out.updatedAt=Date.now();
     const backup=g.map(c=>{const {id,...r}=c;return [id,SC.cardBody(r)]});
     if(!await SC.saveCard(keep.id,out)){e.target.disabled=false;return}
-    for(const c of g.slice(1))await SC.removeCard(c.id);
+    let left=0;for(const c of g.slice(1))if(!await SC.removeCard(c.id))left++;
     d.close();
+    if(left){SC.toast(t('mergePartial',{n:left}));return}
     const used=new Set([out.img.f,out.img.b]);
     SC.toast(t('merged',{name:SC.dn(out)}),async()=>{for(const [id,b] of backup)await SC.saveCard(id,b)},()=>SC.gcAssets(g.flatMap(c=>[c.img.f,c.img.b]).filter(x=>!used.has(x))));
   };

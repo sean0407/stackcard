@@ -122,9 +122,10 @@ async function buildSides(it,useGeo){
       const c=await SC.makeSide(raw.src,g.corners,g.rotate,!!useGeo);
       const p=c.cropped?await SC.makeSide(raw.src,null,g.rotate,false):c;
       const urlC=URL.createObjectURL(c.blob);
-      it.out[side]={crop:c,plain:p,cropped:c.cropped,urlC,urlP:p===c?urlC:URL.createObjectURL(p.blob)};
+      it.out[side]={raw,crop:c,plain:p,cropped:c.cropped,urlC,urlP:p===c?urlC:URL.createObjectURL(p.blob)};
       if(old){URL.revokeObjectURL(old.urlC);if(old.urlP!==old.urlC)URL.revokeObjectURL(old.urlP)}
-    }catch(_){/* 讀不到就不放圖，名片資料照樣可以存 */}
+    }catch(_){/* 讀不到就不放圖，名片資料照樣可以存；換過照片時不要留著舊圖 */
+      if(old&&old.raw!==raw){URL.revokeObjectURL(old.urlC);if(old.urlP!==old.urlC)URL.revokeObjectURL(old.urlP);delete it.out[side]}}
   }
   if(!it.cardId)SC.gcAssets(Object.values(it.up||{}));/* 照片換了，舊的上傳檔沒用了 */
   it.up={};
