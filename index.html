@@ -15,6 +15,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#121417);--ink:light-dark(#16181d,#eceef1);--mute:light-dark(#5d636e,#a4aab4);--line:light-dark(#e2e4e8,#2b2f36);--card:light-dark(#ffffff,#1b1e23);--band:light-dark(#f2f3f5,#181b1f);--red:#e5482d;--redink:light-dark(#c63a21,#ff7a61);--tray:light-dark(#16181d,#0b0c0e)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
 a{color:inherit}
 .band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
@@ -62,6 +63,7 @@ h3{font-size:19px;margin:0 0 4px}
 .item img,.thumb{width:100%;aspect-ratio:9/5.4;object-fit:cover;border-radius:10px;background:var(--band);display:block}
 .tag{display:inline-block;font-size:13px;font-weight:700;padding:2px 10px;border-radius:99px;background:var(--band);color:var(--mute)}
 .tag.run{background:color-mix(in srgb,var(--red) 15%,transparent);color:var(--redink)}
+.duphint:not(:empty){margin-bottom:10px}
 .tag.err,.tag.dup{background:#ffe3dc;color:#a92d16}
 .form{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 12px}
 .form label{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:3px}
@@ -102,7 +104,7 @@ footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
 #toast[hidden]{display:none}
 #toast button{min-height:32px;background:var(--red);color:#fff}
 @media(max-width:760px){.tray{grid-template-columns:minmax(0,1fr)}.item{grid-template-columns:minmax(0,1fr)}.item img{max-width:320px}.drop{min-height:240px}}
-@media(max-width:600px){nav .links{display:none}nav .wrap>.btn{margin-left:auto}}
+@media(max-width:600px){nav .wrap{gap:8px 16px}nav .links{order:3;width:100%;margin-left:0;overflow-x:auto;flex-wrap:nowrap;gap:18px;padding-bottom:2px}nav .links a{flex:none}nav .wrap>.btn{margin-left:auto}}
 </style>
 </head>
 <body>
@@ -197,7 +199,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const blank=()=>Object.fromEntries(F.map(([k])=>[k,'']));
 const clean=o=>Object.fromEntries(F.map(([k])=>[k,String((o&&o[k])??'').trim()]));
 const safeImg=s=>typeof s==='string'&&s.startsWith('data:image/')?s:'';
-let sample=null,db=null,col=null,downloads=null,allowAI=true,cards=[],pending=[],running=false,seq=0,undoFn=null,tt,boxReady=false;
+let sample=null,db=null,col=null,downloads=null,allowAI=true,cards=[],pending=[],running=false,seq=0,undoFn=null,tt,boxReady=false,aiInit=true;
 
 function toast(msg,undo){$('tmsg').textContent=msg;undoFn=undo||null;$('tbtn').hidden=!undo;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>{$('toast').hidden=true;undoFn=null},undo?7000:3000)}
 $('tbtn').onclick=()=>{const f=undoFn;$('toast').hidden=true;undoFn=null;if(f)f()};
@@ -211,6 +213,8 @@ function dupOf(d,self){
   return cards.find(c=>c.id!==self&&(em(c.email).some(x=>E.includes(x))||ph(c.mobile).some(x=>P.includes(x))));
 }
 function aiReady(){return !!sample&&allowAI}
+function aiSettled(){aiInit=false;if(aiReady()){pump();return}pending.filter(p=>p.status==='wait').forEach(p=>{p.status='err';p.msg='這裡無法使用 AI 辨識，請手動輸入';drawItem(p)})}
+function dupHTML(d,self){const dup=dupOf(d,self);return dup?'<span class="tag dup">可能與「'+esc(dup.name||dup.nameEn||dup.company||dup.email)+'」重複</span>':''}
 let copyFallbackText='';
 async function copyText(t,okMsg){
   try{await navigator.clipboard.writeText(t);toast(okMsg);return}catch(_){}
@@ -228,7 +232,7 @@ function drawItem(it){
   else if(it.status==='wait')body='<span class="tag">排隊中</span>';
   else if(it.status==='run')body='<span class="tag run">辨識中，約 5 到 30 秒…</span>';
   else if(it.status==='err')body='<span class="tag err">'+esc(it.msg)+'</span><div class="acts">'+(it.blob&&aiReady()?'<button class="sm" data-a="retry" data-id="'+it.key+'">重試</button>':'')+'<button class="sm ghost" data-a="tomanual" data-id="'+it.key+'">改手動輸入</button><button class="sm ghost" data-a="drop" data-id="'+it.key+'">移除</button></div>';
-  else{const dup=dupOf(it.data,it.key);body=(dup?'<span class="tag dup">可能與「'+esc(dup.name||dup.nameEn||dup.company)+'」重複</span> ':'')+formHTML(it.data,it.key)+'<div class="acts"><button class="red" data-a="save" data-id="'+it.key+'">存進名片匣</button><button class="ghost" data-a="drop" data-id="'+it.key+'">捨棄</button></div>'}
+  else{body='<div class="duphint">'+dupHTML(it.data,it.key)+'</div>'+formHTML(it.data,it.key)+'<div class="acts"><button class="red" data-a="save" data-id="'+it.key+'">存進名片匣</button><button class="ghost" data-a="drop" data-id="'+it.key+'">捨棄</button></div>'}
   el.innerHTML=img+'<div>'+body+'</div>';
 }
 function removeItem(key){pending=pending.filter(p=>p.key!==key);document.getElementById('it-'+key)?.remove()}
@@ -246,7 +250,7 @@ async function addFiles(list){
   const items=list.map(()=>{const it={key:'c'+Date.now().toString(36)+(seq++),status:'prep',data:blank(),thumb:'',blob:null};pending.push(it);drawItem(it);return it});
   for(let i=0;i<list.length;i++){
     const it=items[i];if(!pending.includes(it))continue;
-    try{const p=await prep(list[i]);it.blob=p.blob;it.thumb=p.thumb;it.status=aiReady()?'wait':'err';if(!aiReady())it.msg='這裡無法使用 AI 辨識，請手動輸入'}
+    try{const p=await prep(list[i]);it.blob=p.blob;it.thumb=p.thumb;it.status=(aiReady()||aiInit)?'wait':'err';if(it.status==='err')it.msg='這裡無法使用 AI 辨識，請手動輸入'}
     catch(e){it.status='err';it.msg='無法讀取這個圖片格式，請改用 JPG 或 PNG'}
     if(pending.includes(it)){drawItem(it);pump()}
   }
@@ -275,7 +279,7 @@ async function pump(){
   running=false;
 }
 
-$('review').addEventListener('input',e=>{const t=e.target;if(!t.dataset.f)return;const it=pending.find(p=>p.key===t.dataset.id);if(it)it.data[t.dataset.f]=t.value.trim()});
+$('review').addEventListener('input',e=>{const t=e.target;if(!t.dataset.f)return;const it=pending.find(p=>p.key===t.dataset.id);if(!it)return;it.data[t.dataset.f]=t.value.trim();if(t.dataset.f==='email'||t.dataset.f==='mobile'){const h=itemEl(it).querySelector('.duphint');if(h)h.innerHTML=dupHTML(it.data,it.key)}});
 $('review').addEventListener('click',async e=>{
   const b=e.target.closest('button[data-a]');if(!b)return;const it=pending.find(p=>p.key===b.dataset.id);if(!it)return;
   const a=b.dataset.a;
@@ -293,8 +297,13 @@ $('review').addEventListener('click',async e=>{
 
 /* ---- 儲存 ---- */
 async function put(id,body){
+  if(JSON.stringify(body).length>240000)body={...body,thumb:''};
   if(col){try{await col.doc(id).set(body);return true}catch(e){toast(e&&e.code==='quota_exceeded'?'名片匣已滿，請先刪除一些名片':'儲存失敗，請再試一次');return false}}
   const i=cards.findIndex(c=>c.id===id);const c={id,...body};if(i>=0)cards[i]=c;else cards.unshift(c);drawBox();return true;
+}
+async function patch(id,fields){
+  if(col){try{await col.doc(id).update(fields);return true}catch(e){toast('儲存失敗，請再試一次');return false}}
+  const c=cards.find(x=>x.id===id);if(c)Object.assign(c,fields);drawBox();return true;
 }
 async function del(c){
   if(col){try{await col.doc(c.id).delete()}catch(e){toast('刪除失敗');return}}else{cards=cards.filter(x=>x.id!==c.id);drawBox()}
@@ -338,10 +347,15 @@ function vcard(c){
 
 /* ---- 編輯 ---- */
 let editing=null;
-function openEdit(c){editing=c;$('dlgt').textContent='編輯名片';$('dlgbody').innerHTML=formHTML(c,'edit')+'<div class="acts"><button class="red" id="esave">儲存變更</button><button class="ghost" id="ecancel">取消</button></div>';$('ov').hidden=false;$('dlgbody').querySelector('input')?.focus();
+function openEdit(c){const me={id:c.id,orig:clean(c)};editing=me;$('dlgt').textContent='編輯名片';$('dlgbody').innerHTML='<div id="edup" class="duphint">'+dupHTML(c,c.id)+'</div>'+formHTML(c,'edit')+'<div class="acts"><button class="red" id="esave">儲存變更</button><button class="ghost" id="ecancel">取消</button></div>';$('ov').hidden=false;$('dlgbody').querySelector('input')?.focus();
   $('ecancel').onclick=closeEdit;
-  $('esave').onclick=async()=>{const d=blank();$('dlgbody').querySelectorAll('[data-f]').forEach(i=>d[i.dataset.f]=i.value.trim());$('esave').disabled=true;
-    const ok=await put(editing.id,{...d,thumb:safeImg(editing.thumb),createdAt:editing.createdAt||Date.now(),updatedAt:Date.now()});if(ok){closeEdit();toast('已更新')}else $('esave').disabled=false}}
+  const read=()=>{const d=blank();$('dlgbody').querySelectorAll('[data-f]').forEach(i=>d[i.dataset.f]=i.value.trim());return d};
+  $('dlgbody').oninput=e=>{const f=e.target.dataset.f;if(f==='email'||f==='mobile')$('edup').innerHTML=dupHTML(read(),me.id)};
+  $('esave').onclick=async()=>{const d=read();const ch={};F.forEach(([k])=>{if(d[k]!==me.orig[k])ch[k]=d[k]});
+    if(!Object.keys(ch).length){closeEdit();return}
+    const btn=$('esave');btn.disabled=true;
+    const ok=await patch(me.id,{...ch,updatedAt:Date.now()});
+    if(editing!==me)return;if(ok){closeEdit();toast('已更新')}else btn.disabled=false}}
 function closeEdit(){$('ov').hidden=true;editing=null}
 let downOnOv=false;
 $('ov').addEventListener('mousedown',e=>{downOnOv=e.target===$('ov')});
@@ -353,7 +367,7 @@ $('csv').onclick=async()=>{
   if(!cards.length){toast('名片匣是空的');return}
   const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';
   const PH=['mobile','phone','fax'];
-  const cell=(k,v)=>{v=String(v??'');if(!v)return q('');if(PH.includes(k))return q('="'+v.replace(/"/g,'""')+'"');if(/^[=+\-@\t\r]/.test(v))v="'"+v;return q(v)};
+  const cell=(k,v)=>{v=String(v??'');if(!v)return q('');if(PH.includes(k))return q('="'+v.replace(/"/g,'""')+'"');if(/^[=+\-@\t\r\n]/.test(v))v="'"+v;return q(v)};
   const csv='\ufeff'+[F.map(f=>q(f[1])).join(','),...cards.map(c=>F.map(([k])=>cell(k,c[k])).join(','))].join('\r\n');
   if(!downloads){copyText(csv,'此處無法下載，已把 CSV 複製到剪貼簿');return}
   const d=new Date(),p=n=>String(n).padStart(2,'0');
@@ -374,7 +388,7 @@ $('manual').onclick=()=>{const it={key:'c'+Date.now().toString(36)+(seq++),statu
 drawBox();
 
 /* ---- 連接 Claude 功能 ---- */
-function offline(){boxReady=true;drawBox();$('state').textContent='請在 Claude 裡開啟此頁，才能使用 AI 辨識與雲端名片匣。目前名片只存在這個分頁。';$('boxnote').textContent='目前名片只存在這個分頁，重新整理就會消失。'}
+function offline(){aiSettled();boxReady=true;drawBox();$('state').textContent='請在 Claude 裡開啟此頁，才能使用 AI 辨識與雲端名片匣。目前名片只存在這個分頁。';$('boxnote').textContent='目前名片只存在這個分頁，重新整理就會消失。'}
 (async()=>{
   const C=window.claude;
   if(!C||typeof C.use!=='function'){offline();return}
@@ -386,7 +400,7 @@ function offline(){boxReady=true;drawBox();$('state').textContent='請在 Claude
     let uid=null;if(u){try{uid=await u.id()}catch(_){}}
     if(d&&uid){db=d;col=db.collection('data/users/'+uid)}
     $('state').textContent=(sample?'AI 辨識已就緒。':'這裡無法使用 AI 辨識，可用「手動新增」。')+(col?' 名片會存在你的私人名片匣。':' 名片只存在這個分頁，重新整理就會消失。');
-    pending.filter(p=>p.status==='err'&&p.blob).forEach(drawItem);
+    aiSettled();pending.filter(p=>p.status==='err'&&p.blob).forEach(drawItem);
     if(!col){boxReady=true;drawBox();$('boxnote').textContent='目前名片只存在這個分頁，重新整理就會消失。';return}
     const early=cards.splice(0);
     for(const c of early){const {id,_db,...body}=c;try{await col.doc(id).set(body)}catch(_){cards.push(c)}}
