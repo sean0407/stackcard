@@ -5,415 +5,137 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Stackcard 名片匣</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
-<style>
-/* VOICE: 俐落、可靠的產品官網，像一個真的上線的 SaaS 名片 App
-   IDEA: 印章朱紅蓋在白色名片上；首屏就是一台「掃描托盤」
-   PICTURE: 取景框四角 + 掃描線的托盤，丟進名片就開始辨識
-   COLOUR and TYPE: 白紙、墨黑、朱紅印章色；Noto Sans TC 四級字
-   LAYOUT: 導覽列 → 掃描工具 → 名片匣 → 功能 → 步驟 → FAQ → 頁尾 */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121417);--ink:light-dark(#16181d,#eceef1);--mute:light-dark(#5d636e,#a4aab4);--line:light-dark(#e2e4e8,#2b2f36);--card:light-dark(#ffffff,#1b1e23);--band:light-dark(#f2f3f5,#181b1f);--red:#e5482d;--redink:light-dark(#c63a21,#ff7a61);--tray:light-dark(#16181d,#0b0c0e)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-[hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
-a{color:inherit}
-.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
-.wrap{max-width:1240px;margin:0 auto}
-html{scroll-padding-top:72px;scroll-behavior:smooth}
-nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
-nav .wrap{display:flex;align-items:center;gap:20px;padding:12px max(5vw,16px);flex-wrap:wrap}
-.logo{display:flex;align-items:center;gap:10px;font-weight:900;font-size:19px;text-decoration:none}
-.logo i{width:26px;height:26px;border-radius:6px;background:var(--red);display:grid;place-items:center;color:#fff;font-style:normal;font-size:15px}
-nav .links{display:flex;gap:18px;margin-left:auto;flex-wrap:wrap}
-nav .links a{text-decoration:none;color:var(--mute);font-weight:500}
-nav .links a:hover{color:var(--ink)}
-button,.btn{font:inherit;font-weight:700;border:0;border-radius:10px;min-height:44px;padding:0 18px;cursor:pointer;background:var(--ink);color:var(--bg);text-decoration:none;display:inline-flex;align-items:center;gap:8px}
-button.red{background:var(--red);color:#fff}
-button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
-button.sm{min-height:36px;padding:0 12px;font-size:14px}
-button:disabled{opacity:.5;cursor:default}
-:focus-visible{outline:3px solid var(--red);outline-offset:2px}
-h1{font-size:clamp(32px,5vw,52px);line-height:1.08;margin:0 0 10px;text-wrap:balance;font-weight:900}
-h2{font-size:clamp(26px,3.2vw,36px);line-height:1.15;margin:0 0 8px;text-wrap:balance;font-weight:900}
-h3{font-size:19px;margin:0 0 4px}
-.lead{color:var(--mute);font-size:17px;max-width:62ch;margin:0}
-.small{font-size:13px;color:var(--mute)}
-/* 掃描托盤 */
-.tray{margin-top:26px;background:var(--tray);border-radius:20px;padding:clamp(16px,3vw,32px);color:#eceef1;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(16px,3vw,32px);align-items:stretch}
-.drop{position:relative;border-radius:14px;background:#1d2026;min-height:300px;display:grid;place-items:center;text-align:center;padding:24px;cursor:pointer;overflow:hidden;transition:background .2s}
-.drop.over{background:#2a1a17}
-.drop svg{position:absolute;inset:14px;width:calc(100% - 28px);height:calc(100% - 28px);pointer-events:none}
-.scan{position:absolute;left:8%;right:8%;height:2px;background:var(--red);box-shadow:0 0 18px 4px rgba(229,72,45,.55);top:20%;animation:sweep 2.8s ease-in-out infinite alternate}
-@keyframes sweep{to{top:80%}}
-@media(prefers-reduced-motion:reduce){.scan{animation:none;top:50%}html{scroll-behavior:auto}}
-.drop .in{position:relative;max-width:30ch}
-.drop b{display:block;font-size:22px;margin-bottom:6px}
-.drop .small{color:#a4aab4}
-.tray .side{display:flex;flex-direction:column;gap:14px;justify-content:center}
-.tray .side p{margin:0;color:#c7ccd4}
-.tray .stat{font-size:44px;font-weight:900;line-height:1;color:#fff}
-.tray .row{display:flex;gap:10px;flex-wrap:wrap}
-.tray button.ghost{color:#eceef1;border-color:#3a3f48}
-.msg{border-radius:10px;padding:10px 14px;background:#3a1c16;color:#ffc9bd;font-size:14px}
-.msg[hidden]{display:none}
-/* 待確認 */
-#review{display:grid;gap:16px;margin-top:22px}
-.item{border:1px solid var(--line);border-radius:16px;background:var(--card);padding:16px;display:grid;grid-template-columns:220px minmax(0,1fr);gap:18px}
-.item img,.thumb{width:100%;aspect-ratio:9/5.4;object-fit:cover;border-radius:10px;background:var(--band);display:block}
-.tag{display:inline-block;font-size:13px;font-weight:700;padding:2px 10px;border-radius:99px;background:var(--band);color:var(--mute)}
-.tag.run{background:color-mix(in srgb,var(--red) 15%,transparent);color:var(--redink)}
-.duphint:not(:empty){margin-bottom:10px}
-.tag.err,.tag.dup{background:#ffe3dc;color:#a92d16}
-.form{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 12px}
-.form label{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:3px}
-.form label.wide{grid-column:1/-1}
-input,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px;width:100%}
-textarea{min-height:60px;resize:vertical}
-.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
-/* 名片匣 */
-.boxhead{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin-bottom:18px}
-.boxhead .grow{flex:1 1 260px}
-#q{max-width:360px}
-#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
-.bc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 1px 0 var(--line)}
-.bc .nm{font-size:19px;font-weight:900;line-height:1.2}
-.bc .co{color:var(--mute);font-size:14px}
-.bc dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:14px}
-.bc dt{color:var(--mute)}.bc dd{margin:0;overflow-wrap:anywhere}
-.bc .acts{margin-top:auto}
-.empty{border:1px dashed var(--line);border-radius:14px;padding:32px;text-align:center;color:var(--mute)}
-/* 介紹區 */
-.alt{background:var(--band)}
-.feats{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:22px;margin-top:26px}
-.feat svg{width:40px;height:40px;margin-bottom:8px}
-.feat p,.step p{margin:0;color:var(--mute)}
-.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:22px;margin-top:26px;counter-reset:s}
-.step{border-top:3px solid var(--ink);padding-top:14px}
-.step b{display:block;font-size:40px;line-height:1;color:var(--red);font-weight:900;margin-bottom:6px}
-details{border-bottom:1px solid var(--line);padding:14px 0}
-summary{font-weight:700;cursor:pointer;font-size:17px}
-details p{margin:8px 0 0;color:var(--mute);max-width:70ch}
-footer{background:var(--tray);color:#a4aab4;font-size:14px}
-footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
-/* 對話框與提示 */
-.ov{position:fixed;inset:0;background:rgba(10,11,13,.55);display:grid;place-items:center;padding:16px;z-index:20}
-.ov[hidden]{display:none}
-.dlg{background:var(--bg);border-radius:16px;padding:20px;width:min(760px,100%);max-height:90vh;overflow:auto}
-#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;z-index:30;display:flex;gap:12px;align-items:center;font-size:15px;max-width:calc(100% - 32px)}
-#toast[hidden]{display:none}
-#toast button{min-height:32px;background:var(--red);color:#fff}
-@media(max-width:760px){.tray{grid-template-columns:minmax(0,1fr)}.item{grid-template-columns:minmax(0,1fr)}.item img{max-width:320px}.drop{min-height:240px}}
-@media(max-width:600px){nav .wrap{gap:8px 16px}nav .links{order:3;width:100%;margin-left:0;overflow-x:auto;flex-wrap:nowrap;gap:18px;padding-bottom:2px}nav .links a{flex:none}nav .wrap>.btn{margin-left:auto}}
-</style>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<nav><div class="wrap">
-  <a class="logo" href="#top"><i>S</i>Stackcard 名片匣</a>
-  <div class="links"><a href="#box">我的名片匣</a><a href="#features">功能</a><a href="#how">使用方式</a><a href="#faq">常見問題</a></div>
-  <a class="btn" href="#scan">開始掃描</a>
-</div></nav>
+<header class="top">
+  <a class="logo" href="#scan"><i>名</i><span>Stackcard</span><small data-i="appSub">名片匣</small></a>
+  <nav class="tabs" aria-label="主選單" data-ia="navLabel">
+    <a href="#scan" data-v="scan" data-i="navScan">掃描</a>
+    <a href="#cards" data-v="cards"><span data-i="navCards">名片夾</span> <b id="navCount">0</b></a>
+    <a href="#me" data-v="me" data-i="navMe">我的名片</a>
+  </nav>
+  <div class="langs" role="group" aria-label="介面語言" data-ia="langLabel" id="langs"></div>
+</header>
 
-<main id="top">
-<section class="band" id="scan"><div class="wrap">
-  <h1>拍一張名片，聯絡資料自動填好</h1>
-  <p class="lead">把名片照片丟進下方，AI 會辨識姓名、職稱、公司、電話、Email 和地址。確認無誤後存進名片匣，之後可以搜尋、複製 vCard、匯出 CSV。</p>
-  <div class="tray">
-    <div class="drop" id="drop" tabindex="0" role="button" aria-label="選擇名片照片">
-      <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true">
-        <g fill="none" stroke="#e5482d" stroke-width="1.2" vector-effect="non-scaling-stroke">
-          <path d="M2 14V2h14" vector-effect="non-scaling-stroke"/><path d="M84 2h14v12" vector-effect="non-scaling-stroke"/>
-          <path d="M98 46v12H84" vector-effect="non-scaling-stroke"/><path d="M16 58H2V46" vector-effect="non-scaling-stroke"/>
-        </g>
-      </svg>
-      <div class="scan" aria-hidden="true"></div>
-      <div class="in"><b>拖放名片照片到這裡</b><span class="small">或點一下選擇檔案。可一次選多張，每張照片一張名片。支援 JPG、PNG、WebP，手機可直接拍照。</span></div>
-      <input type="file" id="file" accept="image/*" multiple hidden>
+<section class="remind" id="remind" hidden aria-live="polite"></section>
+
+<main>
+<!-- 掃描 -->
+<section class="view" id="v-scan">
+  <div class="intro">
+    <h1 data-i="scanTitle">拍一張名片，聯絡資料自動填好</h1>
+    <p class="lead" data-i="scanLead">AI 會讀出姓名、公司、電話、Email 等欄位，把名片裁正，核對後存進你的名片夾。</p>
+  </div>
+  <div class="scanbox">
+    <div class="drop" id="drop" tabindex="0" role="button" data-ia="dropLabel" aria-label="選擇名片照片">
+      <span class="cn c1"></span><span class="cn c2"></span><span class="cn c3"></span><span class="cn c4"></span>
+      <div class="in">
+        <b data-i="dropTitle">把名片照片拖放到這裡</b>
+        <span class="small" data-i="dropHint">或點一下選擇照片。可一次選很多張。</span>
+      </div>
     </div>
     <div class="side">
-      <div><div class="stat" id="count">0</div><p>張名片在你的名片匣</p></div>
-      <p id="state">正在連線…</p>
-      <div class="msg" id="warn" hidden></div>
-      <div class="row"><button class="red" id="pick">選擇名片照片</button><button class="ghost" id="manual">手動新增</button></div>
-      <p class="small" style="color:#8d939d">辨識使用你自己的 Claude 額度；第一次辨識時會詢問是否允許。</p>
+      <div class="row">
+        <button class="btn" id="pick" data-i="btnPick">選擇照片</button>
+        <button class="btn ghost" id="shoot" data-i="btnShoot">拍照</button>
+        <button class="btn ghost" id="manual" data-i="btnManual">手動新增</button>
+      </div>
+      <label class="check"><input type="checkbox" id="paired"> <span data-i="pairedLabel">雙面模式：每兩張照片是同一張名片的正面和背面</span></label>
+      <label class="fld"><span data-i="batchGroup">這批名片存檔時加入分組（選填）</span><input id="batchGroup" list="groupList" autocomplete="off"></label>
+      <p class="status" id="aiState" data-i="connecting">正在連線…</p>
+      <p class="small" data-i="usageNote">辨識使用你自己的 Claude 額度；第一次辨識時會詢問是否允許。</p>
+      <input type="file" id="file" accept="image/*" multiple hidden>
+      <input type="file" id="cam" accept="image/*" capture="environment" hidden>
+      <input type="file" id="backFile" accept="image/*" hidden>
     </div>
   </div>
-  <div id="review" aria-live="polite"></div>
-</div></section>
-
-<section class="band" id="box"><div class="wrap">
-  <div class="boxhead">
-    <div class="grow"><h2>我的名片匣</h2><p class="lead" id="boxnote">只有你自己看得到這裡的名片。</p></div>
-    <input id="q" type="search" placeholder="搜尋姓名、公司、電話…" aria-label="搜尋名片">
-    <button class="ghost" id="csv">匯出 CSV</button>
+  <div class="progress" id="progress" hidden>
+    <div class="ph"><b id="progText"></b><span class="row"><button class="btn sm ghost" id="retryAll" data-i="retryAll">全部重試</button><button class="btn sm ghost" id="saveAll" data-i="saveAll">全部存檔</button><button class="btn sm ghost" id="clearDone" data-i="clearErr">清除失敗項目</button></span></div>
+    <div class="bar"><i id="progBar"></i></div>
   </div>
-  <div id="grid"></div>
-</div></section>
+  <div id="queue" class="queue" aria-live="polite"></div>
+  <details class="tips">
+    <summary data-i="tipsTitle">怎麼拍最準？</summary>
+    <ul>
+      <li data-i="tip1">名片放在深色、素色的桌面上，四個角都要入鏡。</li>
+      <li data-i="tip2">避開反光和陰影；字太小時靠近一點拍。</li>
+      <li data-i="tip3">雙面名片：先拍正面再拍背面，勾選「雙面模式」一起上傳，或在結果上按「加入背面」。</li>
+      <li data-i="tip4">iPhone 的 HEIC 照片讀不到時，請到「設定 › 相機 › 格式」改成「最相容」。</li>
+    </ul>
+  </details>
+</section>
 
-<section class="band alt" id="features"><div class="wrap">
-  <h2>名片管理該有的，都在這裡</h2>
-  <p class="lead">從拍照到整理成通訊錄，一個頁面完成。</p>
-  <div class="feats">
-    <div class="feat"><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="4" y="9" width="32" height="22" rx="3" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M4 20h32" stroke="#e5482d" stroke-width="2.4"/></svg><h3>AI 辨識中英日文</h3><p>直式、橫式、雙語名片都能讀，分機、傳真、LINE ID 也會分開填好。</p></div>
-    <div class="feat"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 30l6-2 16-16-4-4L10 24z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M24 10l4 4" stroke="#e5482d" stroke-width="2.4"/></svg><h3>存檔前先核對</h3><p>辨識結果全部可以修改；發現電話或 Email 重複時會提醒你。</p></div>
-    <div class="feat"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="18" cy="18" r="9" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M25 25l8 8" stroke="#e5482d" stroke-width="2.6" stroke-linecap="round"/></svg><h3>一秒找到人</h3><p>用姓名、公司、職稱、電話任何片段搜尋整個名片匣。</p></div>
-    <div class="feat"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 6v18M13 17l7 7 7-7" fill="none" stroke="#e5482d" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 26v7h26v-7" fill="none" stroke="currentColor" stroke-width="2.4"/></svg><h3>帶得走的資料</h3><p>單張複製 vCard 貼進通訊錄，或整批匯出 CSV 給 Excel、Google 試算表、CRM。</p></div>
+<!-- 名片夾 -->
+<section class="view" id="v-cards" hidden>
+  <div class="bh">
+    <h1 data-i="cardsTitle">名片夾</h1>
+    <p class="small" id="boxNote"></p>
   </div>
-</div></section>
-
-<section class="band" id="how"><div class="wrap">
-  <h2>三個步驟建立你的名片匣</h2>
-  <div class="steps">
-    <div class="step"><b>1</b><h3>拍照或上傳</h3><p>名片放在深色桌面上拍，四邊入鏡、不反光，辨識最準。</p></div>
-    <div class="step"><b>2</b><h3>核對欄位</h3><p>AI 幾秒內填好欄位，看一眼、改錯字，按「存進名片匣」。</p></div>
-    <div class="step"><b>3</b><h3>搜尋與匯出</h3><p>隨時搜尋、編輯，或匯出 CSV 帶去其他系統。</p></div>
+  <div class="tools">
+    <input id="q" type="search" data-ip="searchPh" placeholder="搜尋姓名、公司、電話…" data-ia="searchLabel" aria-label="搜尋名片">
+    <select id="sort" data-ia="sortLabel" aria-label="排序">
+      <option value="new" data-i="sortNew">最新加入</option>
+      <option value="old" data-i="sortOld">最早加入</option>
+      <option value="name" data-i="sortName">姓名</option>
+      <option value="company" data-i="sortCompany">公司</option>
+    </select>
+    <div class="seg" role="group" data-ia="viewLabel" aria-label="檢視方式">
+      <button class="btn sm ghost" data-view="list" data-i="viewList">列表</button>
+      <button class="btn sm ghost" data-view="grid" data-i="viewGrid">卡片</button>
+    </div>
+    <button class="btn sm ghost" id="mergeBtn" data-i="mergeBtn">合併重複</button>
+    <button class="btn sm" id="exportBtn" data-i="exportBtn">匯出</button>
   </div>
-</div></section>
+  <div class="chips" id="groupChips"></div>
+  <div id="filterNote" class="small"></div>
+  <div id="list"></div>
+</section>
 
-<section class="band alt" id="faq"><div class="wrap">
-  <h2>常見問題</h2>
-  <details><summary>資料存在哪裡？別人看得到嗎？</summary><p>名片存在這個頁面的資料庫裡你自己的私人區域，其他打開這個頁面的人，包括頁面擁有者，都看不到你的名片。</p></details>
-  <details><summary>辨識要付費嗎？</summary><p>辨識使用你登入的 Claude 帳號額度，不另外收費；第一次辨識時會跳出詢問，允許後才會送出照片。</p></details>
-  <details><summary>名片正反面怎麼辦？</summary><p>一張照片當作一張名片。雙面名片請拍資料較完整的那面，另一面的資訊可以手動補在「備註」。</p></details>
-  <details><summary>iPhone 拍的 HEIC 照片讀不到？</summary><p>有些瀏覽器無法讀 HEIC。請在 iPhone「設定 › 相機 › 格式」改成「最相容」，或用 Safari 開啟此頁。</p></details>
-</div></section>
+<!-- 名片詳細 -->
+<section class="view" id="v-card" hidden></section>
+
+<!-- 我的電子名片 -->
+<section class="view" id="v-me" hidden>
+  <div class="bh">
+    <h1 data-i="meTitle">我的電子名片</h1>
+    <p class="lead" data-i="meLead">填好自己的資料，產生 QR Code。對方用手機相機一掃，就能把你存進通訊錄，不需要帳號、也不需要網路。</p>
+  </div>
+  <div class="megrid">
+    <div class="panel pad">
+      <label class="fld"><span data-i="meFrom">從名片夾挑一張自己的名片當底稿</span><select id="meFrom"></select></label>
+      <div id="meForm"></div>
+      <div class="row"><button class="btn" id="meSave" data-i="meSave">儲存我的名片</button><span class="small" id="meState"></span></div>
+    </div>
+    <div class="qcol">
+      <div class="ecard panel" id="mePreview"></div>
+      <div class="qrbox" id="qrBox"></div>
+      <p class="small center" data-i="qrCap">請對方打開手機相機對準這個 QR Code。</p>
+      <div class="row center">
+        <button class="btn" id="qrFull" data-i="qrFull">全螢幕顯示</button>
+        <button class="btn ghost" id="qrPng" data-i="qrPng">下載 PNG</button>
+        <button class="btn ghost" id="qrVcf" data-i="copyVcard">複製 vCard</button>
+      </div>
+    </div>
+  </div>
+</section>
 </main>
 
-<footer class="band"><div class="wrap"><span>Stackcard 名片匣 · 原型版本</span><span>辨識結果由 AI 產生，存檔前請核對。</span></div></footer>
+<footer class="foot"><span>Stackcard 名片匣 v1</span><span data-i="footNote">辨識結果由 AI 產生，存檔前請核對。名片資料只有你自己看得到。</span></footer>
 
-<div class="ov" id="ov" hidden><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgt">
-  <h2 id="dlgt" style="font-size:24px">編輯名片</h2>
-  <div id="dlgbody"></div>
-</div></div>
-<div id="toast" hidden><span id="tmsg"></span><button id="tbtn" hidden>復原</button></div>
+<datalist id="groupList"></datalist>
+<datalist id="tagList"></datalist>
+<div id="toast" hidden role="status"><span id="tmsg"></span><button class="btn sm" id="tbtn" hidden data-i="undo">復原</button></div>
 
-<script>
-{
-const F=[['name','姓名'],['nameEn','英文姓名'],['title','職稱'],['company','公司'],['dept','部門'],['mobile','手機'],['phone','電話'],['fax','傳真'],['email','Email'],['website','網站'],['line','LINE'],['address','地址',1],['note','備註',1]];
-const PROMPT='這是一張名片的照片（可能是中文、英文或日文，直式或橫式）。請辨識名片上的文字，只回傳一個 JSON 物件，欄位如下：\n'
-+'name（主要姓名，中文名優先）、nameEn（英文姓名）、title（職稱）、company（公司全名）、dept（部門）、mobile（手機）、phone（市話，含分機）、fax（傳真）、email、website、line（LINE ID）、address（地址）、note（其他重要資訊，例如統一編號、社群帳號）。\n'
-+'規則：看不到或不確定的欄位填空字串，不要猜；同一欄有多個值用「 / 」分隔；電話保留名片上的格式。如果照片不是名片，所有欄位填空字串並在 note 寫「不是名片」。\n'
-+'範例：{"name":"王小明","nameEn":"Ming Wang","title":"業務經理","company":"範例股份有限公司","dept":"","mobile":"0912-345-678","phone":"02-2345-6789 #123","fax":"","email":"ming@example.com","website":"www.example.com","line":"","address":"台北市信義區信義路五段7號","note":""}';
-const $=id=>document.getElementById(id);
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const blank=()=>Object.fromEntries(F.map(([k])=>[k,'']));
-const clean=o=>Object.fromEntries(F.map(([k])=>[k,String((o&&o[k])??'').trim()]));
-const safeImg=s=>typeof s==='string'&&s.startsWith('data:image/')?s:'';
-let sample=null,db=null,col=null,downloads=null,allowAI=true,cards=[],pending=[],running=false,seq=0,undoFn=null,tt,boxReady=false,aiInit=true;
-
-function toast(msg,undo){$('tmsg').textContent=msg;undoFn=undo||null;$('tbtn').hidden=!undo;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>{$('toast').hidden=true;undoFn=null},undo?7000:3000)}
-$('tbtn').onclick=()=>{const f=undoFn;$('toast').hidden=true;undoFn=null;if(f)f()};
-function warn(t){$('warn').textContent=t||'';$('warn').hidden=!t}
-
-function formHTML(d,id){return '<div class="form">'+F.map(([k,l,w])=>'<label class="'+(w?'wide':'')+'">'+l+(k==='address'||k==='note'?'<textarea data-f="'+k+'" data-id="'+id+'">'+esc(d[k])+'</textarea>':'<input data-f="'+k+'" data-id="'+id+'" value="'+esc(d[k])+'" autocomplete="off">')+'</label>').join('')+'</div>'}
-function dupOf(d,self){
-  const em=s=>String(s||'').toLowerCase().split('/').map(x=>x.trim()).filter(Boolean);
-  const ph=s=>String(s||'').split('/').map(x=>x.replace(/\D/g,'')).filter(x=>x.length>=8);
-  const E=em(d.email),P=ph(d.mobile);
-  return cards.find(c=>c.id!==self&&(em(c.email).some(x=>E.includes(x))||ph(c.mobile).some(x=>P.includes(x))));
-}
-function aiReady(){return !!sample&&allowAI}
-function aiSettled(){aiInit=false;if(aiReady()){pump();return}pending.filter(p=>p.status==='wait').forEach(p=>{p.status='err';p.msg='這裡無法使用 AI 辨識，請手動輸入';drawItem(p)})}
-function dupHTML(d,self){const dup=dupOf(d,self);return dup?'<span class="tag dup">可能與「'+esc(dup.name||dup.nameEn||dup.company||dup.email)+'」重複</span>':''}
-let copyFallbackText='';
-async function copyText(t,okMsg){
-  try{await navigator.clipboard.writeText(t);toast(okMsg);return}catch(_){}
-  try{const ta=document.createElement('textarea');ta.value=t;ta.style.cssText='position:fixed;top:0;left:0;opacity:0';document.body.append(ta);ta.select();const ok=document.execCommand('copy');ta.remove();if(ok){toast(okMsg);return}}catch(_){}
-  copyFallbackText=t;$('dlgt').textContent='請手動複製';$('dlgbody').innerHTML='<p class="small">瀏覽器不允許自動複製。下方文字已全選，請按 ⌘C 或 Ctrl+C。</p><textarea id="cpy" style="min-height:240px" readonly></textarea><div class="acts"><button class="ghost" id="ecancel">關閉</button></div>';
-  $('cpy').value=t;$('ov').hidden=false;$('cpy').focus();$('cpy').select();$('ecancel').onclick=closeEdit;
-}
-
-/* ---- 待確認清單 ---- */
-function itemEl(it){let el=document.getElementById('it-'+it.key);if(!el){el=document.createElement('div');el.className='item';el.id='it-'+it.key;$('review').prepend(el)}return el}
-function drawItem(it){
-  const el=itemEl(it);const img=it.thumb?'<img src="'+esc(it.thumb)+'" alt="名片照片">':'<div class="thumb"></div>';
-  let body;
-  if(it.status==='prep')body='<span class="tag">讀取照片中…</span>';
-  else if(it.status==='wait')body='<span class="tag">排隊中</span>';
-  else if(it.status==='run')body='<span class="tag run">辨識中，約 5 到 30 秒…</span>';
-  else if(it.status==='err')body='<span class="tag err">'+esc(it.msg)+'</span><div class="acts">'+(it.blob&&aiReady()?'<button class="sm" data-a="retry" data-id="'+it.key+'">重試</button>':'')+'<button class="sm ghost" data-a="tomanual" data-id="'+it.key+'">改手動輸入</button><button class="sm ghost" data-a="drop" data-id="'+it.key+'">移除</button></div>';
-  else{body='<div class="duphint">'+dupHTML(it.data,it.key)+'</div>'+formHTML(it.data,it.key)+'<div class="acts"><button class="red" data-a="save" data-id="'+it.key+'">存進名片匣</button><button class="ghost" data-a="drop" data-id="'+it.key+'">捨棄</button></div>'}
-  el.innerHTML=img+'<div>'+body+'</div>';
-}
-function removeItem(key){pending=pending.filter(p=>p.key!==key);document.getElementById('it-'+key)?.remove()}
-
-async function prep(file){
-  const bmp=await createImageBitmap(file);
-  const fit=(m)=>{const r=Math.min(1,m/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(bmp.width*r));c.height=Math.max(1,Math.round(bmp.height*r));const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(bmp,0,0,c.width,c.height);return c};
-  try{
-    const big=fit(1600);const blob=await new Promise(r=>big.toBlob(r,'image/jpeg',.9));
-    if(!blob)throw new Error('toBlob');
-    const thumb=fit(480).toDataURL('image/jpeg',.72);return{blob,thumb};
-  }finally{bmp.close&&bmp.close()}
-}
-async function addFiles(list){
-  const items=list.map(()=>{const it={key:'c'+Date.now().toString(36)+(seq++),status:'prep',data:blank(),thumb:'',blob:null};pending.push(it);drawItem(it);return it});
-  for(let i=0;i<list.length;i++){
-    const it=items[i];if(!pending.includes(it))continue;
-    try{const p=await prep(list[i]);it.blob=p.blob;it.thumb=p.thumb;it.status=(aiReady()||aiInit)?'wait':'err';if(it.status==='err')it.msg='這裡無法使用 AI 辨識，請手動輸入'}
-    catch(e){it.status='err';it.msg='無法讀取這個圖片格式，請改用 JPG 或 PNG'}
-    if(pending.includes(it)){drawItem(it);pump()}
-  }
-}
-async function pump(){
-  if(running)return;running=true;
-  let it;
-  while(aiReady()&&(it=pending.find(p=>p.status==='wait'&&p.blob))){
-    it.status='run';drawItem(it);
-    try{
-      const v=await sample.json(PROMPT,{images:[it.blob]});
-      if(!pending.includes(it))continue;
-      it.data=clean(v&&typeof v==='object'&&!Array.isArray(v)?v:{});it.status='done';
-    }catch(e){
-      const c=e&&e.code;it.status='err';
-      if(c==='not_granted'||c==='sampling_disabled'||c==='not_declared'||c==='images_unavailable'||c==='capability_disabled'||c==='capability_removed'){allowAI=false;it.msg='沒有允許此頁使用 Claude，無法辨識';warn('AI 辨識未啟用：需要允許此頁使用 Claude。仍可用「手動新增」。');pending.filter(p=>p.status==='wait').forEach(p=>{p.status='err';p.msg='AI 辨識未啟用';drawItem(p)})}
-      else if(c==='rate_limited')it.msg='Claude 使用量已達上限，請稍後再按重試';
-      else if(c==='image_rejected')it.msg='照片無法使用，請換一張';
-      else if(c==='refused')it.msg='這張照片無法辨識，請換一張';
-      else if(c==='invalid_json'||c==='empty_completion')it.msg='辨識結果格式不對，請重試';
-      else if(c==='session_expired')it.msg='Claude 登入已過期，請重新登入後重試';
-      else it.msg='連線中斷，請重試';
-    }
-    drawItem(it);
-  }
-  running=false;
-}
-
-$('review').addEventListener('input',e=>{const t=e.target;if(!t.dataset.f)return;const it=pending.find(p=>p.key===t.dataset.id);if(!it)return;it.data[t.dataset.f]=t.value.trim();if(t.dataset.f==='email'||t.dataset.f==='mobile'){const h=itemEl(it).querySelector('.duphint');if(h)h.innerHTML=dupHTML(it.data,it.key)}});
-$('review').addEventListener('click',async e=>{
-  const b=e.target.closest('button[data-a]');if(!b)return;const it=pending.find(p=>p.key===b.dataset.id);if(!it)return;
-  const a=b.dataset.a;
-  if(a==='drop')removeItem(it.key);
-  else if(a==='retry'){if(!aiReady()||!it.blob){it.msg='AI 辨識未啟用，請改手動輸入';drawItem(it);return}it.status='wait';drawItem(it);pump()}
-  else if(a==='tomanual'){it.status='done';drawItem(it)}
-  else if(a==='save'){
-    const d=clean(it.data);if(!F.some(([k])=>d[k])){toast('至少要填一個欄位');return}
-    if(it.saving)return;it.saving=true;b.disabled=true;const now=Date.now();
-    const ok=await put(it.key,{...d,thumb:it.thumb||'',createdAt:now,updatedAt:now});
-    it.saving=false;
-    if(ok){removeItem(it.key);toast('已存進名片匣：'+(d.name||d.nameEn||d.company))}else drawItem(it);
-  }
-});
-
-/* ---- 儲存 ---- */
-async function put(id,body){
-  if(JSON.stringify(body).length>240000)body={...body,thumb:''};
-  if(col){try{await col.doc(id).set(body);return true}catch(e){toast(e&&e.code==='quota_exceeded'?'名片匣已滿，請先刪除一些名片':'儲存失敗，請再試一次');return false}}
-  const i=cards.findIndex(c=>c.id===id);const c={id,...body};if(i>=0)cards[i]=c;else cards.unshift(c);drawBox();return true;
-}
-async function patch(id,fields){
-  if(col){try{await col.doc(id).update(fields);return true}catch(e){toast('儲存失敗，請再試一次');return false}}
-  const c=cards.find(x=>x.id===id);if(c)Object.assign(c,fields);drawBox();return true;
-}
-async function del(c){
-  if(col){try{await col.doc(c.id).delete()}catch(e){toast('刪除失敗');return}}else{cards=cards.filter(x=>x.id!==c.id);drawBox()}
-  const {id,_db,...body}=c;toast('已刪除「'+(c.name||c.nameEn||c.company||'名片')+'」',()=>put(id,body));
-}
-
-/* ---- 名片匣 ---- */
-function drawBox(){
-  $('count').textContent=cards.length;
-  const q=$('q').value.trim().toLowerCase();
-  const list=q?cards.filter(c=>F.some(([k])=>String(c[k]||'').toLowerCase().includes(q))):cards;
-  if(!cards.length&&!boxReady){$('grid').innerHTML='<div class="empty">正在載入名片匣…</div>';return}
-  if(!cards.length){$('grid').innerHTML='<div class="empty">名片匣還是空的。上傳第一張名片，辨識完按「存進名片匣」就會出現在這裡。</div>';return}
-  if(!list.length){$('grid').innerHTML='<div class="empty">找不到符合「'+esc(q)+'」的名片。</div>';return}
-  const rows=[['mobile','手機'],['phone','電話'],['email','Email'],['address','地址']];
-  $('grid').innerHTML=list.map(c=>{const im=safeImg(c.thumb);return '<article class="bc">'+(im?'<img class="thumb" src="'+esc(im)+'" alt="">':'')
-    +'<div><div class="nm">'+esc(c.name||c.nameEn||'（未填姓名）')+(c.name&&c.nameEn?' <span class="small">'+esc(c.nameEn)+'</span>':'')+'</div><div class="co">'+esc([c.title,c.company].filter(Boolean).join(' · '))+'</div></div>'
-    +'<dl>'+rows.filter(([k])=>c[k]).map(([k,l])=>'<dt>'+l+'</dt><dd>'+esc(c[k])+'</dd>').join('')+'</dl>'
-    +'<div class="acts"><button class="sm ghost" data-b="edit" data-id="'+esc(c.id)+'">編輯</button><button class="sm ghost" data-b="vcf" data-id="'+esc(c.id)+'">複製 vCard</button><button class="sm ghost" data-b="del" data-id="'+esc(c.id)+'">刪除</button></div></article>'}).join('');
-}
-$('q').addEventListener('input',drawBox);
-$('grid').addEventListener('click',async e=>{
-  const b=e.target.closest('button[data-b]');if(!b)return;const c=cards.find(x=>x.id===b.dataset.id);if(!c)return;
-  if(b.dataset.b==='del')del(c);
-  else if(b.dataset.b==='edit')openEdit(c);
-  else copyText(vcard(c),'已複製 vCard，可貼進通訊錄 App');
-});
-function vcard(c){
-  const e=s=>String(s||'').replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/[,;]/g,m=>'\\'+m);
-  const L=['BEGIN:VCARD','VERSION:3.0','FN:'+e(c.name||c.nameEn||c.company||c.email||c.mobile||'未命名'),'N:'+e(c.name||c.nameEn)+';;;;'];
-  if(c.company||c.dept)L.push('ORG:'+e(c.company)+(c.dept?';'+e(c.dept):''));
-  if(c.title)L.push('TITLE:'+e(c.title));
-  [['mobile','CELL'],['phone','WORK,VOICE'],['fax','WORK,FAX']].forEach(([k,t])=>String(c[k]||'').split(' / ').filter(Boolean).forEach(v=>L.push('TEL;TYPE='+t+':'+e(v))));
-  String(c.email||'').split(' / ').filter(Boolean).forEach(v=>L.push('EMAIL;TYPE=INTERNET:'+e(v)));
-  String(c.website||'').split(' / ').filter(Boolean).forEach(v=>L.push('URL:'+v.replace(/[\r\n]/g,'')));
-  if(c.address)L.push('ADR;TYPE=WORK:;;'+e(c.address)+';;;;');
-  const note=[c.line?'LINE: '+c.line:'',c.note,c.name&&c.nameEn?'English name: '+c.nameEn:''].filter(Boolean).join('\n');
-  if(note)L.push('NOTE:'+e(note));
-  L.push('END:VCARD');return L.join('\r\n');
-}
-
-/* ---- 編輯 ---- */
-let editing=null;
-function openEdit(c){const me={id:c.id,orig:clean(c)};editing=me;$('dlgt').textContent='編輯名片';$('dlgbody').innerHTML='<div id="edup" class="duphint">'+dupHTML(c,c.id)+'</div>'+formHTML(c,'edit')+'<div class="acts"><button class="red" id="esave">儲存變更</button><button class="ghost" id="ecancel">取消</button></div>';$('ov').hidden=false;$('dlgbody').querySelector('input')?.focus();
-  $('ecancel').onclick=closeEdit;
-  const read=()=>{const d=blank();$('dlgbody').querySelectorAll('[data-f]').forEach(i=>d[i.dataset.f]=i.value.trim());return d};
-  $('dlgbody').oninput=e=>{const f=e.target.dataset.f;if(f==='email'||f==='mobile')$('edup').innerHTML=dupHTML(read(),me.id)};
-  $('esave').onclick=async()=>{const d=read();const ch={};F.forEach(([k])=>{if(d[k]!==me.orig[k])ch[k]=d[k]});
-    if(!Object.keys(ch).length){closeEdit();return}
-    const btn=$('esave');btn.disabled=true;
-    const ok=await patch(me.id,{...ch,updatedAt:Date.now()});
-    if(editing!==me)return;if(ok){closeEdit();toast('已更新')}else btn.disabled=false}}
-function closeEdit(){$('ov').hidden=true;editing=null}
-let downOnOv=false;
-$('ov').addEventListener('mousedown',e=>{downOnOv=e.target===$('ov')});
-$('ov').addEventListener('click',e=>{if(e.target===$('ov')&&downOnOv)closeEdit();downOnOv=false});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('ov').hidden)closeEdit()});
-
-/* ---- 匯出 ---- */
-$('csv').onclick=async()=>{
-  if(!cards.length){toast('名片匣是空的');return}
-  const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';
-  const PH=['mobile','phone','fax'];
-  const cell=(k,v)=>{v=String(v??'');if(!v)return q('');if(PH.includes(k))return q('="'+v.replace(/"/g,'""')+'"');if(/^[=+\-@\t\r\n]/.test(v))v="'"+v;return q(v)};
-  const csv='\ufeff'+[F.map(f=>q(f[1])).join(','),...cards.map(c=>F.map(([k])=>cell(k,c[k])).join(','))].join('\r\n');
-  if(!downloads){copyText(csv,'此處無法下載，已把 CSV 複製到剪貼簿');return}
-  const d=new Date(),p=n=>String(n).padStart(2,'0');
-  try{await downloads.save({filename:'名片匣-'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'.csv',data:csv})}catch(e){if(e&&e.code!=='declined')toast('下載失敗，請再試一次')}
-};
-
-/* ---- 上傳 ---- */
-const drop=$('drop'),file=$('file');
-const openPick=()=>file.click();
-drop.addEventListener('click',openPick);$('pick').addEventListener('click',openPick);
-drop.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openPick()}});
-file.addEventListener('change',()=>{const fs=[...file.files].filter(f=>f.type.startsWith('image/')||/\.(heic|heif)$/i.test(f.name));file.value='';if(fs.length){addFiles(fs);$('review').scrollIntoView({block:'nearest'})}});
-['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('over')}));
-['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over')}));
-drop.addEventListener('drop',e=>{const fs=[...(e.dataTransfer?.files||[])].filter(f=>f.type.startsWith('image/')||/\.(heic|heif)$/i.test(f.name));if(fs.length)addFiles(fs);else toast('請拖放圖片檔')});
-$('manual').onclick=()=>{const it={key:'c'+Date.now().toString(36)+(seq++),status:'done',data:blank(),thumb:'',blob:null};pending.push(it);drawItem(it);itemEl(it).querySelector('input')?.focus()};
-
-drawBox();
-
-/* ---- 連接 Claude 功能 ---- */
-function offline(){aiSettled();boxReady=true;drawBox();$('state').textContent='請在 Claude 裡開啟此頁，才能使用 AI 辨識與雲端名片匣。目前名片只存在這個分頁。';$('boxnote').textContent='目前名片只存在這個分頁，重新整理就會消失。'}
-(async()=>{
-  const C=window.claude;
-  if(!C||typeof C.use!=='function'){offline();return}
-  try{
-    const use=n=>{try{return Promise.resolve(C.use(n)).catch(()=>null)}catch(_){return Promise.resolve(null)}};
-    const [s,d,u,dl]=await Promise.all(['sample','db','user','downloads'].map(use));
-    downloads=dl;
-    if(s){try{const lim=await s.limits();if(lim&&lim.images)sample=s}catch(_){}}
-    let uid=null;if(u){try{uid=await u.id()}catch(_){}}
-    if(d&&uid){db=d;col=db.collection('data/users/'+uid)}
-    $('state').textContent=(sample?'AI 辨識已就緒。':'這裡無法使用 AI 辨識，可用「手動新增」。')+(col?' 名片會存在你的私人名片匣。':' 名片只存在這個分頁，重新整理就會消失。');
-    aiSettled();pending.filter(p=>p.status==='err'&&p.blob).forEach(drawItem);
-    if(!col){boxReady=true;drawBox();$('boxnote').textContent='目前名片只存在這個分頁，重新整理就會消失。';return}
-    const early=cards.splice(0);
-    for(const c of early){const {id,_db,...body}=c;try{await col.doc(id).set(body)}catch(_){cards.push(c)}}
-    let loaded=false;const timer=setTimeout(()=>{if(!loaded)$('boxnote').textContent='名片匣暫時連不上，稍後會自動更新。'},10000);
-    col.orderBy('createdAt','desc').onSnapshot(snap=>{
-      if(!snap.metadata.fromCache){loaded=true;boxReady=true;clearTimeout(timer);$('boxnote').textContent='只有你自己看得到這裡的名片。'}
-      const local=cards.filter(c=>!c._db);
-      cards=snap.docs.map(x=>({...x.data(),id:x.id,_db:1})).concat(local);drawBox();
-      pending.filter(p=>p.status==='done'&&!p.saving).forEach(p=>{const el=document.getElementById('it-'+p.key);if(el&&!el.contains(document.activeElement))drawItem(p)});
-    },()=>{clearTimeout(timer);boxReady=true;drawBox();$('boxnote').textContent='名片匣連線中斷，請重新整理頁面。'});
-  }catch(_){offline()}
-})();
-}
-</script>
+<script src="js/i18n.js"></script>
+<script src="js/core.js"></script>
+<script src="js/image.js"></script>
+<script src="js/scan.js"></script>
+<script src="js/cards.js"></script>
+<script src="js/me.js"></script>
+<script src="js/app.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" id="qrlib" async></script>
 </body>
 </html>
