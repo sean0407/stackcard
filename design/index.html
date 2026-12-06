@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stackcard 設計稿比較</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@700&family=LXGW+WenKai+TC:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="page">
+  <h1>Stackcard 名片匣：選一種設計風格</h1>
+  <p class="lead">同樣 5 個畫面，用 3 種風格各做一次。點下方按鈕切換，每個畫面左邊是手機版、右邊是桌機版。範例名片上的人名和公司都是虛構的。</p>
+  <div class="pick" id="pick" role="group" aria-label="切換設計風格"></div>
+  <div class="about" id="about" aria-live="polite"></div>
+  <nav class="jump" id="jump" aria-label="跳到畫面"></nav>
+  <div id="screens"></div>
+</main>
+<script src="screens.js"></script>
+</body>
+</html>
