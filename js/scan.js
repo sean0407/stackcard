@@ -72,7 +72,7 @@ function draw(it){
   const pics=it.out.f?'<div class="pics">'
     +(hasB?'<div class="seg">'+['f','b'].map(s=>'<button class="btn sm '+(s===side?'':'ghost')+'" data-a="side" data-s="'+s+'" data-k="'+K+'">'+esc(t(s==='f'?'front':'back'))+'</button>').join('')+'</div>':'')
     +'<button class="picbtn" data-a="zoom" data-k="'+K+'" aria-label="'+esc(t('zoom'))+'"><img src="'+esc(picOf(it,side))+'" alt="'+esc(t(side==='f'?'front':'back'))+'"></button>'
-    +(o?'<p class="small cropst">'+esc(t(!o.cropped?'noCrop':it.useCrop?(it.geo&&it.geo[side]&&it.geo[side].manual?'cropManual':'cropAuto'):'cropOff'))+'</p>':'')
+    +(o?'<p class="small cropst">'+esc(t(!o.cropped?(it.geo&&it.geo[side]&&it.geo[side].manual?'cropOff':'noCrop'):it.useCrop?(it.geo&&it.geo[side]&&it.geo[side].manual?'cropManual':'cropAuto'):'cropOff'))+'</p>':'')
     +(o&&!it.saving?'<div class="row">'+btn('adjust',t('adjust'))+btn('rot',t('rot90'))+'</div>':'')
     +(cropOK?'<label class="check small"><input type="checkbox" data-a="crop" data-k="'+K+'"'+(it.useCrop?' checked':'')+'> '+esc(t('useCrop'))+'</label>':'')
     +'<div class="row">'+(hasB?'':btn('addback',t('addBack')))+(it.ms?'<span class="small">'+esc(t('took',{s:(it.ms/1000).toFixed(1)}))+'</span>':'')+'</div></div>'
@@ -127,7 +127,7 @@ async function buildSides(it,useGeo){
     const g=(useGeo&&it.geo&&it.geo[side])||{};
     try{
       const c=await SC.makeSide(raw.src,g.corners,g.rotate,!!useGeo,!g.manual);
-      if(useGeo&&!g.manual){it.autoQ=it.autoQ||{};it.autoQ[side]=c.quad}/* 自動結果留著，給「回到自動結果」用 */
+      if(useGeo&&!g.manual){it.autoQ=it.autoQ||{};it.autoQ[side]=c.quad;it.autoR=it.autoR||{};it.autoR[side]=+g.rotate||0}/* 自動結果留著，給「回到自動結果」用 */
       const p=c.cropped?await SC.makeSide(raw.src,null,g.rotate,false):c;
       const urlC=URL.createObjectURL(c.blob);
       it.out[side]={raw,crop:c,plain:p,cropped:c.cropped,urlC,urlP:p===c?urlC:URL.createObjectURL(p.blob)};
@@ -209,7 +209,8 @@ function openAdjust(it){
   const side=it.side,raw=it.raw[side],o=it.out[side];if(!raw||!o)return;
   const g=(it.geo&&it.geo[side])||{},auto=it.autoQ&&it.autoQ[side];
   const full=[[0,0],[1000,0],[1000,1000],[0,1000]],inset=[[60,60],[940,60],[940,940],[60,940]];
-  let pts=(o.crop.quad||auto||inset).map(p=>[...p]),rot=((+g.rotate||0)%360+360)%360;
+  const autoR=(it.autoR&&it.autoR[side])||0;
+  let pts=(g.manual&&Array.isArray(g.corners)?g.corners:o.crop.quad||auto||inset).map(p=>[...p]),rot=((+g.rotate||0)%360+360)%360;
   const url=URL.createObjectURL(raw.src);
   const d=SC.dialog({title:t('adjTitle'),wide:true,onClose:()=>URL.revokeObjectURL(url),html:
     '<p class="small">'+esc(t('adjHint'))+'</p><div class="adj"><div class="adjstage"><img alt=""><svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><polygon></polygon></svg>'
@@ -232,7 +233,7 @@ function openAdjust(it){
   });
   E.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{rot=((rot+ +b.dataset.r)%360+360)%360;paint()});
   E.querySelector('#adjFull').onclick=()=>{pts=full.map(p=>[...p]);paint()};
-  if(auto)E.querySelector('#adjReset').onclick=()=>{pts=auto.map(p=>[...p]);paint()};
+  if(auto)E.querySelector('#adjReset').onclick=()=>{pts=auto.map(p=>[...p]);rot=autoR;paint()};
   E.querySelector('#adjCancel').onclick=d.close;
   E.querySelector('#adjApply').onclick=async()=>{d.close();if(!items.includes(it))return;await setGeo(it,side,{corners:pts,rotate:rot,manual:true})};
 }
