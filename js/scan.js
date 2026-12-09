@@ -5,11 +5,14 @@ const SC=window.SC,{$,esc,t}=SC;
 const items=[];let running=false,seq=0,ticker=null,aiPending=true,backTarget=null;
 
 /* 表單（掃描核對與編輯共用） */
-SC.formHTML=(d,extra)=>'<div class="form">'+SC.FIELDS.map(k=>{
-  const w=SC.WIDE.has(k),id='f'+(seq++);
-  const ctl=w?'<textarea id="'+id+'" data-f="'+k+'" rows="2">'+esc(d[k])+'</textarea>':'<input id="'+id+'" data-f="'+k+'" value="'+esc(d[k])+'" autocomplete="off"'+(k==='email'?' inputmode="email"':/mobile|phone|fax|taxId/.test(k)?' inputmode="tel"':'')+'>';
-  return '<label class="fld'+(w?' w':'')+'" for="'+id+'"><span>'+esc(t('f_'+k))+'</span>'+ctl+'</label>';
+/* stat(k)：欄位辨識狀態 ok／unsure／none／edited，只在掃描核對時顯示 */
+const fsBadge=st=>st?'<em class="fs fs-'+st+'">'+esc(t('fs_'+st))+'</em>':'';
+SC.formHTML=(d,extra,stat)=>'<div class="form">'+SC.FIELDS.map(k=>{
+  const w=SC.WIDE.has(k),id='f'+(seq++),st=stat?stat(k):'',cls=st==='unsure'?' class="unsure"':'';
+  const ctl=w?'<textarea id="'+id+'" data-f="'+k+'" rows="2"'+cls+'>'+esc(d[k])+'</textarea>':'<input id="'+id+'" data-f="'+k+'" value="'+esc(d[k])+'" autocomplete="off"'+cls+(k==='email'?' inputmode="email"':/mobile|phone|fax|taxId/.test(k)?' inputmode="tel"':'')+'>';
+  return '<label class="fld'+(w?' w':'')+'" for="'+id+'"><span>'+esc(t('f_'+k))+fsBadge(st)+'</span>'+ctl+'</label>';
 }).join('')+(extra||'')+'</div>';
+const fieldStat=it=>it.ai?k=>it.edited.has(k)?'edited':it.unsure&&it.unsure.has(k)?'unsure':it.ai.has(k)?'ok':'none':null;
 SC.listInputs=(groups,tags)=>'<label class="fld"><span>'+esc(t('groups'))+'</span><input data-x="groups" list="groupList" value="'+esc(groups.join(', '))+'" placeholder="'+esc(t('listPh'))+'" autocomplete="off"></label>'
   +'<label class="fld"><span>'+esc(t('tags'))+'</span><input data-x="tags" list="tagList" value="'+esc(tags.join(', '))+'" placeholder="'+esc(t('listPh'))+'" autocomplete="off"></label>';
 SC.splitList=s=>SC.list(String(s||'').split(/[,，、;；]/));
@@ -18,7 +21,7 @@ SC.splitList=s=>SC.list(String(s||'').split(/[,，、;；]/));
 function prompt(n){return [
   n>1?'You are reading TWO photos of ONE business card: image 1 is the front, image 2 is the back.':'You are reading one photo of a business card.',
   'Reply with ONLY one JSON object and no other text, in exactly this shape:',
-  '{"isCard":true,"fields":{"name":"","nameAlt":"","title":"","company":"","dept":"","mobile":"","phone":"","fax":"","email":"","website":"","address":"","line":"","social":"","taxId":"","note":""},"images":['+(n>1?'{"corners":[[x,y],[x,y],[x,y],[x,y]],"rotate":0},{"corners":null,"rotate":0}':'{"corners":[[x,y],[x,y],[x,y],[x,y]],"rotate":0}')+']}',
+  '{"isCard":true,"fields":{"name":"","nameAlt":"","title":"","company":"","dept":"","mobile":"","phone":"","fax":"","email":"","website":"","address":"","line":"","social":"","taxId":"","note":""},"unsure":[],"images":['+(n>1?'{"corners":[[x,y],[x,y],[x,y],[x,y]],"up":"top"},{"corners":null,"up":"top"}':'{"corners":[[x,y],[x,y],[x,y],[x,y]],"up":"top"}')+']}',
   'Field rules:',
   '- The card may be in Traditional Chinese, Simplified Chinese, English, Japanese or Korean, often mixed. Copy text exactly as printed. Never translate. Never convert between Traditional and Simplified characters.',
   '- name: the person\'s main name (the most prominent one; if printed in several languages, the one in the card\'s main language). nameAlt: the same person\'s name in the other languages or scripts, joined by " / ".',
@@ -29,11 +32,12 @@ function prompt(n){return [
   '- taxId: Taiwan unified business number (8 digits, often labelled 統一編號 or 統編) or another labelled company registration number.',
   '- note: other useful printed information that fits no other field, kept short.',
   '- Leave a field "" if it is not printed or not readable. Never guess or invent. Several values in one field: join them with " / ".',
+  '- "unsure": the names of the fields you filled but are not fully sure about (blurry, tiny, cut off, glare, handwriting, or unclear which field it belongs to). Use [] when you are sure of everything.',
   'Image rules:',
-  '- For each image, in order, "corners" are the four corners of the card in that photo as [x,y] on a 0-1000 scale of the photo\'s width and height (x from the left edge, y from the top edge), in the order top-left, top-right, bottom-right, bottom-left as seen in the photo. Use null when the card\'s edges are not visible.',
-  '- "rotate" is how many degrees clockwise (0, 90, 180 or 270) that photo must be turned so the card\'s main text reads upright.',
+  '- For each image, in order, "corners" are the four corners of the card itself (the paper edge, not the table or background) in that photo as [x,y] on a 0-1000 scale of the photo\'s width and height (x from the left edge, y from the top edge), in the order top-left, top-right, bottom-right, bottom-left as seen in the photo. Look carefully at where the card\'s edge meets the background. Use null when the card\'s edges are not visible.',
+  '- "up": which edge of the photo the top of the card\'s main printed text points to: "top" if the text already reads normally, "bottom" if the text is upside down, "left" or "right" if the text runs sideways.',
   'If the photos do not show a business card, set "isCard": false and leave every field "".',
-  'Example: {"isCard":true,"fields":{"name":"王小明","nameAlt":"Ming Wang","title":"業務經理","company":"範例股份有限公司","dept":"海外業務部","mobile":"0912-345-678","phone":"02-2345-6789 #123","fax":"","email":"ming@example.com","website":"www.example.com","address":"台北市信義區信義路五段7號","line":"","social":"","taxId":"12345678","note":""},"images":[{"corners":[[112,180],[905,160],[921,742],[98,770]],"rotate":0}]}'
+  'Example: {"isCard":true,"fields":{"name":"王小明","nameAlt":"Ming Wang","title":"業務經理","company":"範例股份有限公司","dept":"海外業務部","mobile":"0912-345-678","phone":"02-2345-6789 #123","fax":"","email":"ming@example.com","website":"www.example.com","address":"台北市信義區信義路五段7號","line":"","social":"","taxId":"12345678","note":""},"unsure":["dept"],"images":[{"corners":[[112,180],[905,160],[921,742],[98,770]],"up":"top"}]}'
 ].join('\n')}
 
 /* 錯誤代碼 → 白話說明與下一步 */
@@ -68,12 +72,15 @@ function draw(it){
   const pics=it.out.f?'<div class="pics">'
     +(hasB?'<div class="seg">'+['f','b'].map(s=>'<button class="btn sm '+(s===side?'':'ghost')+'" data-a="side" data-s="'+s+'" data-k="'+K+'">'+esc(t(s==='f'?'front':'back'))+'</button>').join('')+'</div>':'')
     +'<button class="picbtn" data-a="zoom" data-k="'+K+'" aria-label="'+esc(t('zoom'))+'"><img src="'+esc(picOf(it,side))+'" alt="'+esc(t(side==='f'?'front':'back'))+'"></button>'
-    +'<div class="row">'+(cropOK?'<label class="check small"><input type="checkbox" data-a="crop" data-k="'+K+'"'+(it.useCrop?' checked':'')+'> '+esc(t('useCrop'))+'</label>':(o?'<span class="small">'+esc(t('noCrop'))+'</span>':''))+'</div>'
+    +(o?'<p class="small cropst">'+esc(t(o.cropped&&it.useCrop?'cropAuto':'noCrop'))+'</p>':'')
+    +(o?'<div class="row">'+btn('adjust',t('adjust'))+btn('rot',t('rot90'))+'</div>':'')
+    +(cropOK?'<label class="check small"><input type="checkbox" data-a="crop" data-k="'+K+'"'+(it.useCrop?' checked':'')+'> '+esc(t('useCrop'))+'</label>':'')
     +'<div class="row">'+(hasB?'':btn('addback',t('addBack')))+(it.ms?'<span class="small">'+esc(t('took',{s:(it.ms/1000).toFixed(1)}))+'</span>':'')+'</div></div>'
     :'<div class="pics"><div class="nopic small">'+esc(t('manualNoPic'))+'</div><div class="row">'+btn('replace',t('addPhoto'))+'</div></div>';
   e.className='qi done';
   e.innerHTML='<div class="qno">'+no+'</div><div class="rv">'+pics+'<div class="frm"><div class="duphint">'+SC.dupHTML(it.data,null)+'</div>'
-    +SC.formHTML(it.data,SC.listInputs(it.groups,it.tags))
+    +(it.ai?'<p class="aisum">'+esc(t('aiSum',{ok:it.ai.size,u:it.unsure?it.unsure.size:0,none:SC.FIELDS.length-it.ai.size}))+'</p>':'')
+    +SC.formHTML(it.data,SC.listInputs(it.groups,it.tags),fieldStat(it))
     +'<div class="row">'+btn('save',it.saving?t('saving'):t('saveOne'),'red')+btn('drop',t('discard'))+'</div></div></div>';
   if(it.saving)e.querySelector('[data-a=save]').disabled=true;
 }
@@ -119,7 +126,7 @@ async function buildSides(it,useGeo){
     const old=it.out[side];
     const g=(useGeo&&it.geo&&it.geo[side])||{};
     try{
-      const c=await SC.makeSide(raw.src,g.corners,g.rotate,!!useGeo);
+      const c=await SC.makeSide(raw.src,g.corners,g.rotate,!!useGeo,!g.manual);
       const p=c.cropped?await SC.makeSide(raw.src,null,g.rotate,false):c;
       const urlC=URL.createObjectURL(c.blob);
       it.out[side]={raw,crop:c,plain:p,cropped:c.cropped,urlC,urlP:p===c?urlC:URL.createObjectURL(p.blob)};
@@ -152,8 +159,9 @@ async function run(it){
   const f=SC.cleanFields(v.fields&&typeof v.fields==='object'?v.fields:v);
   if(!SC.FIELDS.some(k=>f[k])){fail(it,'empty');return}
   SC.FIELDS.forEach(k=>{if(!it.edited.has(k))it.data[k]=f[k]});
-  const im=Array.isArray(v.images)?v.images:[];
-  it.geo={f:im[0]||{},b:im[1]||{}};
+  it.ai=new Set(SC.FIELDS.filter(k=>f[k]));it.unsure=new Set((Array.isArray(v.unsure)?v.unsure:[]).filter(k=>it.ai.has(k)));
+  const im=Array.isArray(v.images)?v.images:[],gi=x=>x&&typeof x==='object'?{corners:x.corners,rotate:SC.upToDeg(x.up,x.rotate)}:{};
+  it.geo={f:gi(im[0]),b:gi(im[1])};
   await buildSides(it,true);
   if(!items.includes(it))return;
   it.status='done';SC.countUse();draw(it);
@@ -189,13 +197,52 @@ async function save(it){
   else if(items.includes(it))draw(it);
 }
 
+/* 手動調整裁切：拖四個角、旋轉 */
+async function setGeo(it,side,g){
+  it.geo=it.geo||{};it.geo[side]=g;it.useCrop=true;
+  const prev=it.status;it.status='prep';draw(it);
+  await buildSides(it,true);if(!items.includes(it))return;it.status=prev;draw(it);
+}
+function openAdjust(it){
+  const side=it.side,raw=it.raw[side],o=it.out[side];if(!raw||!o)return;
+  const g=(it.geo&&it.geo[side])||{},auto=o.crop.quad;
+  const full=[[0,0],[1000,0],[1000,1000],[0,1000]],inset=[[60,60],[940,60],[940,940],[60,940]];
+  let pts=(auto||inset).map(p=>[...p]),rot=((+g.rotate||0)%360+360)%360;
+  const url=URL.createObjectURL(raw.src);
+  const d=SC.dialog({title:t('adjTitle'),wide:true,onClose:()=>URL.revokeObjectURL(url),html:
+    '<p class="small">'+esc(t('adjHint'))+'</p><div class="adj"><div class="adjstage"><img alt=""><svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><polygon></polygon></svg>'
+    +[0,1,2,3].map(i=>'<button type="button" class="hdl" data-i="'+i+'" aria-label="'+esc(t('adjCorner',{n:i+1}))+'"></button>').join('')+'</div></div>'
+    +'<div class="row"><button class="btn sm ghost" data-r="-90">↺ '+esc(t('adjLeft'))+'</button><button class="btn sm ghost" data-r="90">↻ '+esc(t('adjRight'))+'</button><span class="small adjrot"></span></div>'
+    +'<div class="row"><button class="btn sm ghost" id="adjFull">'+esc(t('adjFull'))+'</button>'+(auto?'<button class="btn sm ghost" id="adjReset">'+esc(t('adjReset'))+'</button>':'')+'</div>'
+    +'<div class="row"><button class="btn red" id="adjApply">'+esc(t('adjApply'))+'</button><button class="btn ghost" id="adjCancel">'+esc(t('cancel'))+'</button></div>'});
+  const E=d.el,stage=E.querySelector('.adjstage'),img=E.querySelector('img'),poly=E.querySelector('polygon'),hs=[...E.querySelectorAll('.hdl')];
+  img.src=url;
+  const paint=()=>{poly.setAttribute('points',pts.map(p=>p.join(',')).join(' '));hs.forEach((h,i)=>{h.style.left=pts[i][0]/10+'%';h.style.top=pts[i][1]/10+'%'});E.querySelector('.adjrot').textContent=t('adjRot',{d:rot})};
+  paint();
+  hs.forEach((h,i)=>{
+    h.addEventListener('pointerdown',e=>{e.preventDefault();h.setPointerCapture(e.pointerId);h.classList.add('on')});
+    h.addEventListener('pointermove',e=>{if(!h.hasPointerCapture(e.pointerId))return;const r=stage.getBoundingClientRect();
+      pts[i]=[Math.round(Math.min(1000,Math.max(0,(e.clientX-r.left)/r.width*1000))),Math.round(Math.min(1000,Math.max(0,(e.clientY-r.top)/r.height*1000)))];paint()});
+    const up=e=>{if(h.hasPointerCapture(e.pointerId))h.releasePointerCapture(e.pointerId);h.classList.remove('on')};
+    h.addEventListener('pointerup',up);h.addEventListener('pointercancel',up);
+    h.addEventListener('keydown',e=>{const m={ArrowLeft:[-5,0],ArrowRight:[5,0],ArrowUp:[0,-5],ArrowDown:[0,5]}[e.key];if(!m)return;e.preventDefault();
+      pts[i]=[Math.min(1000,Math.max(0,pts[i][0]+m[0])),Math.min(1000,Math.max(0,pts[i][1]+m[1]))];paint()});
+  });
+  E.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{rot=((rot+ +b.dataset.r)%360+360)%360;paint()});
+  E.querySelector('#adjFull').onclick=()=>{pts=full.map(p=>[...p]);paint()};
+  if(auto)E.querySelector('#adjReset').onclick=()=>{pts=auto.map(p=>[...p]);paint()};
+  E.querySelector('#adjCancel').onclick=d.close;
+  E.querySelector('#adjApply').onclick=async()=>{d.close();if(!items.includes(it))return;await setGeo(it,side,{corners:pts,rotate:rot,manual:true})};
+}
+
 /* 事件 */
 function find(k){return items.find(x=>x.key===k)}
 function bind(){
   const q=$('queue');
   q.addEventListener('input',e=>{
     const tg=e.target,it=find(tg.closest('.qi')?.id.slice(2));if(!it)return;
-    if(tg.dataset.f){it.data[tg.dataset.f]=tg.value.trim();it.edited.add(tg.dataset.f);if(tg.dataset.f==='email'||tg.dataset.f==='mobile'){const h=$('q-'+it.key).querySelector('.duphint');if(h)h.innerHTML=SC.dupHTML(it.data,null)}}
+    if(tg.dataset.f){it.data[tg.dataset.f]=tg.value.trim();it.edited.add(tg.dataset.f);
+      if(it.ai){tg.classList.remove('unsure');const em=tg.closest('.fld')?.querySelector('.fs');if(em){em.className='fs fs-edited';em.textContent=t('fs_edited')}}if(tg.dataset.f==='email'||tg.dataset.f==='mobile'){const h=$('q-'+it.key).querySelector('.duphint');if(h)h.innerHTML=SC.dupHTML(it.data,null)}}
     else if(tg.dataset.x)it[tg.dataset.x]=SC.splitList(tg.value);
   });
   q.addEventListener('change',e=>{const tg=e.target;if(tg.dataset.a!=='crop')return;const it=find(tg.dataset.k);if(!it)return;it.useCrop=tg.checked;const im=$('q-'+it.key).querySelector('.picbtn img');if(im)im.src=picOf(it,it.side)});
@@ -209,6 +256,9 @@ function bind(){
     else if(a==='addback'){backTarget={key:it.key,side:'b'};$('backFile').click()}
     else if(a==='side'){it.side=b.dataset.s;draw(it)}
     else if(a==='zoom'){const src=picOf(it,it.side);if(src)SC.zoom(src)}
+    else if(a==='adjust')openAdjust(it);
+    else if(a==='rot'){const s=it.side,o=it.out[s];if(!o)return;const g=(it.geo&&it.geo[s])||{};
+      setGeo(it,s,{corners:it.useCrop&&o.crop.quad?o.crop.quad:null,rotate:((+g.rotate||0)+90)%360,manual:true})}
     else if(a==='save')save(it);
   });
   $('backFile').addEventListener('change',async()=>{

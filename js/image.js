@@ -93,16 +93,68 @@ function usableQuad(corners,W,H){
   if(q.every((p,i)=>Math.hypot(p[0]-full[i][0],p[1]-full[i][1])<tol))return null;
   return q;
 }
-/* 做出存檔用的一面：裁切拉正（可略過）、旋轉、縮到長邊 1600 */
-SC.makeSide=async(srcBlob,corners,deg,doCrop)=>{
+/* AI 給的角落只是大概位置：在附近找照片裡真正的名片邊緣，把四條邊貼上去 */
+function edgeMap(c){
+  const sc=Math.min(1,480/Math.max(c.width,c.height)),w=Math.max(8,Math.round(c.width*sc)),h=Math.max(8,Math.round(c.height*sc));
+  const k=canvasOf(w,h),g=k.getContext('2d');g.drawImage(c,0,0,w,h);
+  const d=g.getImageData(0,0,w,h).data,gr=new Float32Array(w*h),bl=new Float32Array(w*h);
+  for(let i=0;i<w*h;i++)gr[i]=.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){let s=0,n=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy;if(X>=0&&Y>=0&&X<w&&Y<h){s+=gr[Y*w+X];n++}}bl[y*w+x]=s/n}
+  const gx=new Float32Array(w*h),gy=new Float32Array(w*h),at=(x,y)=>bl[Math.min(h-1,Math.max(0,y))*w+Math.min(w-1,Math.max(0,x))];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    gx[y*w+x]=(at(x+1,y-1)+2*at(x+1,y)+at(x+1,y+1))-(at(x-1,y-1)+2*at(x-1,y)+at(x-1,y+1));
+    gy[y*w+x]=(at(x-1,y+1)+2*at(x,y+1)+at(x+1,y+1))-(at(x-1,y-1)+2*at(x,y-1)+at(x+1,y-1));
+  }
+  return{w,h,sc,gx,gy};
+}
+/* 一條線有多少比例落在連續的邊緣上（文字是斷斷續續的，名片邊緣是連續的） */
+function lineScore(E,a,b){
+  const dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy);if(L<4)return{f:0,m:0};
+  const nx=-dy/L,ny=dx/L,N=Math.max(20,Math.min(80,Math.round(L/3)));let hit=0,inn=0,sum=0;
+  for(let i=1;i<N;i++){
+    const x=Math.round(a[0]+dx*i/N),y=Math.round(a[1]+dy*i/N);
+    if(x<1||y<1||x>=E.w-1||y>=E.h-1)continue;inn++;
+    const v=Math.abs(E.gx[y*E.w+x]*nx+E.gy[y*E.w+x]*ny);sum+=Math.min(v,400);if(v>60)hit++;
+  }
+  return inn<(N-1)*.5?{f:0,m:0}:{f:hit/inn,m:sum/inn};
+}
+function cross(p1,p2,p3,p4){
+  const d=(p1[0]-p2[0])*(p3[1]-p4[1])-(p1[1]-p2[1])*(p3[0]-p4[0]);if(Math.abs(d)<1e-6)return null;
+  const a=p1[0]*p2[1]-p1[1]*p2[0],b=p3[0]*p4[1]-p3[1]*p4[0];
+  return[(a*(p3[0]-p4[0])-(p1[0]-p2[0])*b)/d,(a*(p3[1]-p4[1])-(p1[1]-p2[1])*b)/d];
+}
+function refineQuad(c,q){
+  const E=edgeMap(c),s=E.sc,Q=q.map(p=>[p[0]*s,p[1]*s]);
+  const R=Math.round(.14*Math.max(E.w,E.h)),st=Math.max(1,Math.round(R/30));
+  const lines=[];
+  for(let i=0;i<4;i++){
+    const a=Q[i],b=Q[(i+1)%4],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1,nx=-dy/L,ny=dx/L;
+    let best={f:0,m:0,a,b};
+    for(let d0=-R;d0<=R;d0+=st)for(let d1=-R;d1<=R;d1+=st){
+      const A=[a[0]+nx*d0,a[1]+ny*d0],B=[b[0]+nx*d1,b[1]+ny*d1],r=lineScore(E,A,B);
+      if(r.f>best.f+.02||(Math.abs(r.f-best.f)<=.02&&r.m>best.m))best={...r,a:A,b:B};
+    }
+    lines.push(best.f>=.55?[best.a,best.b]:[a,b]);/* 找不到夠連續的邊緣就沿用原本的位置 */
+  }
+  const out=[];
+  for(let i=0;i<4;i++){const p=cross(lines[(i+3)%4][0],lines[(i+3)%4][1],lines[i][0],lines[i][1]);if(!p)return q;out.push([Math.min(E.w,Math.max(0,p[0]))/s,Math.min(E.h,Math.max(0,p[1]))/s])}
+  return convexArea(out)>=.12*c.width*c.height?out:q;
+}
+/* 做出存檔用的一面：裁切拉正（可略過）、旋轉、縮到長邊 1600。
+   refine：自動找邊緣（AI 的角落）；手動調整過的角落不再自動修正。回傳實際用的角落（0–1000），給手動調整當起點 */
+SC.makeSide=async(srcBlob,corners,deg,doCrop,refine=true)=>{
   const c=await toCanvas(srcBlob,MAX_SRC);
-  let out=null,cropped=false;
-  if(doCrop){const q=usableQuad(corners,c.width,c.height);if(q){try{out=warp(c,q);cropped=!!out}catch(_){out=null}}}
+  let out=null,cropped=false,quad=null;
+  if(doCrop){let q=usableQuad(corners,c.width,c.height);
+    if(q&&refine){try{q=refineQuad(c,q)}catch(_){}}
+    if(q){quad=q.map(p=>[Math.round(p[0]/c.width*1000),Math.round(p[1]/c.height*1000)]);try{out=warp(c,q);cropped=!!out}catch(_){out=null}}}
   if(!out)out=scale(c,MAX_OUT);
   out=rotate(out,+deg||0);
   const blob=await jpeg(out,.88);
   const th=scale(out,THUMB);const thumb=th.toDataURL('image/jpeg',.72);
-  return{blob,thumb,cropped,w:out.width,h:out.height};
+  return{blob,thumb,cropped,quad:cropped?quad:null,w:out.width,h:out.height};
 };
-SC.imgTest={homography,warp,orderCorners,usableQuad,rotate,toCanvas};
+/* AI 說文字的上方朝向照片哪一邊 → 要順時針轉幾度 */
+SC.upToDeg=(up,rot)=>({top:0,right:270,bottom:180,left:90})[String(up||'').toLowerCase()]??(+rot||0);
+SC.imgTest={homography,warp,orderCorners,usableQuad,rotate,toCanvas,refineQuad,edgeMap,lineScore};
 })();
