@@ -72,8 +72,8 @@ function draw(it){
   const pics=it.out.f?'<div class="pics">'
     +(hasB?'<div class="seg">'+['f','b'].map(s=>'<button class="btn sm '+(s===side?'':'ghost')+'" data-a="side" data-s="'+s+'" data-k="'+K+'">'+esc(t(s==='f'?'front':'back'))+'</button>').join('')+'</div>':'')
     +'<button class="picbtn" data-a="zoom" data-k="'+K+'" aria-label="'+esc(t('zoom'))+'"><img src="'+esc(picOf(it,side))+'" alt="'+esc(t(side==='f'?'front':'back'))+'"></button>'
-    +(o?'<p class="small cropst">'+esc(t(o.cropped&&it.useCrop?'cropAuto':'noCrop'))+'</p>':'')
-    +(o?'<div class="row">'+btn('adjust',t('adjust'))+btn('rot',t('rot90'))+'</div>':'')
+    +(o?'<p class="small cropst">'+esc(t(!o.cropped?'noCrop':it.useCrop?(it.geo&&it.geo[side]&&it.geo[side].manual?'cropManual':'cropAuto'):'cropOff'))+'</p>':'')
+    +(o&&!it.saving?'<div class="row">'+btn('adjust',t('adjust'))+btn('rot',t('rot90'))+'</div>':'')
     +(cropOK?'<label class="check small"><input type="checkbox" data-a="crop" data-k="'+K+'"'+(it.useCrop?' checked':'')+'> '+esc(t('useCrop'))+'</label>':'')
     +'<div class="row">'+(hasB?'':btn('addback',t('addBack')))+(it.ms?'<span class="small">'+esc(t('took',{s:(it.ms/1000).toFixed(1)}))+'</span>':'')+'</div></div>'
     :'<div class="pics"><div class="nopic small">'+esc(t('manualNoPic'))+'</div><div class="row">'+btn('replace',t('addPhoto'))+'</div></div>';
@@ -127,6 +127,7 @@ async function buildSides(it,useGeo){
     const g=(useGeo&&it.geo&&it.geo[side])||{};
     try{
       const c=await SC.makeSide(raw.src,g.corners,g.rotate,!!useGeo,!g.manual);
+      if(useGeo&&!g.manual){it.autoQ=it.autoQ||{};it.autoQ[side]=c.quad}/* 自動結果留著，給「回到自動結果」用 */
       const p=c.cropped?await SC.makeSide(raw.src,null,g.rotate,false):c;
       const urlC=URL.createObjectURL(c.blob);
       it.out[side]={raw,crop:c,plain:p,cropped:c.cropped,urlC,urlP:p===c?urlC:URL.createObjectURL(p.blob)};
@@ -198,26 +199,27 @@ async function save(it){
 }
 
 /* 手動調整裁切：拖四個角、旋轉 */
-async function setGeo(it,side,g){
-  it.geo=it.geo||{};it.geo[side]=g;it.useCrop=true;
+async function setGeo(it,side,g,keepCrop){
+  if(it.saving||it.status!=='done')return;
+  it.geo=it.geo||{};it.geo[side]=g;if(!keepCrop)it.useCrop=true;
   const prev=it.status;it.status='prep';draw(it);
   await buildSides(it,true);if(!items.includes(it))return;it.status=prev;draw(it);
 }
 function openAdjust(it){
   const side=it.side,raw=it.raw[side],o=it.out[side];if(!raw||!o)return;
-  const g=(it.geo&&it.geo[side])||{},auto=o.crop.quad;
+  const g=(it.geo&&it.geo[side])||{},auto=it.autoQ&&it.autoQ[side];
   const full=[[0,0],[1000,0],[1000,1000],[0,1000]],inset=[[60,60],[940,60],[940,940],[60,940]];
-  let pts=(auto||inset).map(p=>[...p]),rot=((+g.rotate||0)%360+360)%360;
+  let pts=(o.crop.quad||auto||inset).map(p=>[...p]),rot=((+g.rotate||0)%360+360)%360;
   const url=URL.createObjectURL(raw.src);
   const d=SC.dialog({title:t('adjTitle'),wide:true,onClose:()=>URL.revokeObjectURL(url),html:
     '<p class="small">'+esc(t('adjHint'))+'</p><div class="adj"><div class="adjstage"><img alt=""><svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><polygon></polygon></svg>'
     +[0,1,2,3].map(i=>'<button type="button" class="hdl" data-i="'+i+'" aria-label="'+esc(t('adjCorner',{n:i+1}))+'"></button>').join('')+'</div></div>'
     +'<div class="row"><button class="btn sm ghost" data-r="-90">↺ '+esc(t('adjLeft'))+'</button><button class="btn sm ghost" data-r="90">↻ '+esc(t('adjRight'))+'</button><span class="small adjrot"></span></div>'
     +'<div class="row"><button class="btn sm ghost" id="adjFull">'+esc(t('adjFull'))+'</button>'+(auto?'<button class="btn sm ghost" id="adjReset">'+esc(t('adjReset'))+'</button>':'')+'</div>'
-    +'<div class="row"><button class="btn red" id="adjApply">'+esc(t('adjApply'))+'</button><button class="btn ghost" id="adjCancel">'+esc(t('cancel'))+'</button></div>'});
+    +'<p class="small errt" id="adjBad" hidden>'+esc(t('adjBad'))+'</p><div class="row"><button class="btn red" id="adjApply">'+esc(t('adjApply'))+'</button><button class="btn ghost" id="adjCancel">'+esc(t('cancel'))+'</button></div>'});
   const E=d.el,stage=E.querySelector('.adjstage'),img=E.querySelector('img'),poly=E.querySelector('polygon'),hs=[...E.querySelectorAll('.hdl')];
   img.src=url;
-  const paint=()=>{poly.setAttribute('points',pts.map(p=>p.join(',')).join(' '));hs.forEach((h,i)=>{h.style.left=pts[i][0]/10+'%';h.style.top=pts[i][1]/10+'%'});E.querySelector('.adjrot').textContent=t('adjRot',{d:rot})};
+  const paint=()=>{poly.setAttribute('points',pts.map(p=>p.join(',')).join(' '));hs.forEach((h,i)=>{h.style.left=pts[i][0]/10+'%';h.style.top=pts[i][1]/10+'%'});E.querySelector('.adjrot').textContent=t('adjRot',{d:rot});const ok=SC.quadOK(pts);E.querySelector('#adjBad').hidden=ok;E.querySelector('#adjApply').disabled=!ok;poly.classList.toggle('bad',!ok)};
   paint();
   hs.forEach((h,i)=>{
     h.addEventListener('pointerdown',e=>{e.preventDefault();h.setPointerCapture(e.pointerId);h.classList.add('on')});
@@ -256,9 +258,9 @@ function bind(){
     else if(a==='addback'){backTarget={key:it.key,side:'b'};$('backFile').click()}
     else if(a==='side'){it.side=b.dataset.s;draw(it)}
     else if(a==='zoom'){const src=picOf(it,it.side);if(src)SC.zoom(src)}
-    else if(a==='adjust')openAdjust(it);
-    else if(a==='rot'){const s=it.side,o=it.out[s];if(!o)return;const g=(it.geo&&it.geo[s])||{};
-      setGeo(it,s,{corners:it.useCrop&&o.crop.quad?o.crop.quad:null,rotate:((+g.rotate||0)+90)%360,manual:true})}
+    else if(a==='adjust'){if(!it.saving)openAdjust(it)}
+    else if(a==='rot'){const s=it.side,o=it.out[s];if(!o||it.saving)return;const g=(it.geo&&it.geo[s])||{};
+      setGeo(it,s,{corners:o.crop.quad,rotate:((+g.rotate||0)+90)%360,manual:true},true)}
     else if(a==='save')save(it);
   });
   $('backFile').addEventListener('change',async()=>{

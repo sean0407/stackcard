@@ -125,20 +125,25 @@ function cross(p1,p2,p3,p4){
 }
 function refineQuad(c,q){
   const E=edgeMap(c),s=E.sc,Q=q.map(p=>[p[0]*s,p[1]*s]);
-  const R=Math.round(.14*Math.max(E.w,E.h)),st=Math.max(1,Math.round(R/30));
-  const lines=[];
+  const R=Math.round(.18*Math.max(E.w,E.h)),st=Math.max(1,Math.round(R/40));
+  /* 名片內的色塊、色帶也是連續邊緣：離 AI 原位置越遠扣分越多，往內縮再多扣一些。
+     寧可多留一點背景，也不要切掉名片內容 */
+  const cx=Q.reduce((s,p)=>s+p[0],0)/4,cy=Q.reduce((s,p)=>s+p[1],0)/4,lines=[];
   for(let i=0;i<4;i++){
-    const a=Q[i],b=Q[(i+1)%4],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1,nx=-dy/L,ny=dx/L;
-    let best={f:0,m:0,a,b};
+    const a=Q[i],b=Q[(i+1)%4],dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1;
+    let nx=-dy/L,ny=dx/L;if(nx*(cx-(a[0]+b[0])/2)+ny*(cy-(a[1]+b[1])/2)<0){nx=-nx;ny=-ny}/* 正方向＝往名片中心 */
+    let best=null;
     for(let d0=-R;d0<=R;d0+=st)for(let d1=-R;d1<=R;d1+=st){
       const A=[a[0]+nx*d0,a[1]+ny*d0],B=[b[0]+nx*d1,b[1]+ny*d1],r=lineScore(E,A,B);
-      if(r.f>best.f+.02||(Math.abs(r.f-best.f)<=.02&&r.m>best.m))best={...r,a:A,b:B};
+      if(r.f<.55)continue;
+      const mv=(d0+d1)/2/R,sc=r.f-.25*Math.abs(mv)-.35*Math.max(mv,0)+r.m/4000;
+      if(sc>=.5&&(!best||sc>best.sc))best={sc,a:A,b:B};
     }
-    lines.push(best.f>=.55?[best.a,best.b]:[a,b]);/* 找不到夠連續的邊緣就沿用原本的位置 */
+    lines.push(best?[best.a,best.b]:[a,b]);/* 找不到夠連續的邊緣就沿用原本的位置 */
   }
   const out=[];
   for(let i=0;i<4;i++){const p=cross(lines[(i+3)%4][0],lines[(i+3)%4][1],lines[i][0],lines[i][1]);if(!p)return q;out.push([Math.min(E.w,Math.max(0,p[0]))/s,Math.min(E.h,Math.max(0,p[1]))/s])}
-  return convexArea(out)>=.12*c.width*c.height?out:q;
+  const A=convexArea(out);return A>=.12*c.width*c.height&&A>=.7*convexArea(q)?out:q;/* 縮太多多半是貼錯了 */
 }
 /* 做出存檔用的一面：裁切拉正（可略過）、旋轉、縮到長邊 1600。
    refine：自動找邊緣（AI 的角落）；手動調整過的角落不再自動修正。回傳實際用的角落（0–1000），給手動調整當起點 */
@@ -155,6 +160,9 @@ SC.makeSide=async(srcBlob,corners,deg,doCrop,refine=true)=>{
   return{blob,thumb,cropped,quad:cropped?quad:null,w:out.width,h:out.height};
 };
 /* AI 說文字的上方朝向照片哪一邊 → 要順時針轉幾度 */
-SC.upToDeg=(up,rot)=>({top:0,right:270,bottom:180,left:90})[String(up||'').toLowerCase()]??(+rot||0);
+const UP={top:0,right:270,bottom:180,left:90};
+SC.upToDeg=(up,rot)=>{const k=String(up||'').toLowerCase();return Object.hasOwn(UP,k)?UP[k]:((Math.round((+rot||0)/90)*90)%360+360)%360};
+/* 手動拖的四點能不能拿來裁切（凸四邊形、夠大）；整張照片也算可以 */
+SC.quadOK=pts=>{const q=orderCorners(pts.map(p=>[+p[0],+p[1]]));return convexArea(q)>=.12*1e6};
 SC.imgTest={homography,warp,orderCorners,usableQuad,rotate,toCanvas,refineQuad,edgeMap,lineScore};
 })();
