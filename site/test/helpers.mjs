@@ -16,3 +16,4 @@ export async function newUser(meta = {}) {
   return { sb, id: data.user.id, email, session: s.data.session, drop: () => admin.auth.admin.deleteUser(data.user.id) };
 }
 export async function site() { const srv = await start(0); return { base: 'http://127.0.0.1:' + srv.address().port, close: () => { srv.closeAllConnections(); srv.close(); } }; }
+export const save = (u, fields, hidden = [], card = null, extra = {}) => u.sb.rpc('save_card', { p_owner: u.id, p_card: card?.id ?? null, p_version: card?.version ?? null, p_fields: fields, p_hidden: hidden, ...extra }).single();

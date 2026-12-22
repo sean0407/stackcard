@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { match } from 'path-to-regexp'; // 和 Vercel 解讀 rewrites 用的同一個套件
 import card from '../api/card.js';
 import config from '../api/config.js';
 
@@ -16,14 +17,17 @@ export function localEnv() {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 export function start(port = 3000) {
   if (!process.env.SUPABASE_URL) { const e = localEnv(); process.env.SUPABASE_URL = e.url; process.env.SUPABASE_PUBLISHABLE_KEY = e.anon; }
-  const heads = JSON.parse(readFileSync(join(root, 'vercel.json'))).headers[0].headers;
+  const conf = JSON.parse(readFileSync(join(root, 'vercel.json'))), heads = conf.headers[0].headers;
+  const routes = conf.rewrites.map(r => ({ m: match(r.source), to: r.destination })), api = { '/api/card': card, '/api/config': config };
   const srv = createServer(async (req, res) => {
     for (const h of heads) res.setHeader(h.key, h.value.replace("connect-src 'self'", "connect-src 'self' " + process.env.SUPABASE_URL));
-    const p = new URL(req.url, 'http://x').pathname;
-    let m;
-    if (p === '/config.js') return config(req, res);
-    if ((m = /^\/c\/([A-Za-z0-9_-]+)\.vcf$/.exec(p))) { req.query = { slug: m[1], format: 'vcf' }; return card(req, res); }
-    if ((m = /^\/c\/([^/]+)$/.exec(p))) { req.query = { slug: decodeURIComponent(m[1]) }; return card(req, res); }
+    const u = new URL(req.url, 'http://x'), p = u.pathname;
+    for (const r of routes) {
+      const hit = r.m(p); if (!hit) continue;
+      const [path, qs = ''] = r.to.split('?'), q = Object.fromEntries(u.searchParams);
+      for (const [k, v] of new URLSearchParams(qs)) q[k] = v.startsWith(':') ? hit.params[v.slice(1)] : v;
+      req.query = q; return api[path](req, res);
+    }
     const f = normalize(join(pub, p === '/' ? 'index.html' : p));
     try { if (!f.startsWith(pub)) throw 0; const b = await readFile(f); res.setHeader('Content-Type', MIME[extname(f)] || 'application/octet-stream'); res.end(b); }
     catch { res.statusCode = 404; res.end('Not found'); }

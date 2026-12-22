@@ -28,4 +28,28 @@
 - 公開名片頁不載入任何第三方資源，看名片的人不會被 Google Fonts 等服務記錄。
 - 每人最多 3 張名片由資料庫限制；T1 的畫面只編輯第一張。
 - 在 LINE 內建瀏覽器按「存進通訊錄」時，加 `openExternalBrowser=1` 改用手機瀏覽器（待真機確認）。
+- 新增與修改只能走資料庫函式 `save_card()`：帶著按下儲存時的帳號與載入時的版本，帳號不同或版本過期就拒絕，由畫面讓使用者選擇。
+- 換連結不算內容修改，不會增加版本；其他分頁用 BroadcastChannel 與切回分頁時重讀來同步。
+- 第一次使用會帶入 Google 帳號的 Email，但預設不公開。
+- 登出或在別的分頁換帳號時，立即清空頁面，沒儲存的輸入也會清掉（共用電腦的隱私優先）。
+- `scripts/dev.mjs` 用 Vercel 同款的 `path-to-regexp` 讀 `vercel.json` 的 rewrites；真正的 Vercel 行為仍要在測試站確認。
+- 本機 Supabase 用 5532x 連接埠，避免和其他專案相撞。
 - 正式環境要關閉 Email 密碼註冊，只開啟規格內的登入方式。
+
+## 測試站上線檢查
+
+1. Supabase：新加坡區、套用 migration、關閉 Email 密碼註冊與匿名登入、開啟 Google、網址白名單只放測試站網址。
+2. Vercel：根目錄 `site/`、設定 `SUPABASE_URL` 與 `SUPABASE_PUBLISHABLE_KEY`，不放 secret key。
+3. 線上確認：`/`、`/config.js`、`/c/<碼>`、`/c/<碼>/`、`/c/<碼>.vcf`、`/c/<碼>.vcf?openExternalBrowser=1`、亂打的連結、安全標頭、`/auth/v1/signup` 被拒。
+4. 真機：iPhone 與 Android 各掃一次並存進通訊錄；LINE 內打開再存一次；Google 登入、取消登入、登出。
+5. 用手機 4G 量 AC20（含冷啟動）。
+
+## 審查紀錄
+
+### T1（2026-12-22，`42f2544..5a4b083`）
+
+Gemini 本週額度 0%，改用 Codex（預設帳號，gpt-6.3-astra，medium，約 48,908 token）；另派 Sonnet 子代理，兩邊互不知道結果。
+
+已修，並補回歸測試：儲存途中換帳號會寫錯人（Codex）；舊分頁覆蓋新內容、讓已隱藏欄位又公開（兩邊）；同時第一次儲存產生兩張（兩邊）；其他分頁顯示失效的 QR code（兩邊）；登出後資料留在頁面（Codex）；網址分號被截斷（Codex）；舊手機不支援 `light-dark()`，按鈕看不見（兩邊）；LINE 等 App 內無法用 Google 登入（Sonnet）；Email 預設公開（Sonnet）；切換語言改動輸入（Codex）；儲存中換連結沒反應、瀏覽器封鎖儲存時整頁停住（Sonnet）；版面測試缺口（Codex）。
+
+不修：在別處登出時保留未儲存內容（和共用電腦隱私衝突）；vCard 每 75 字元折行（部分舊手機解析折行會出錯，留待真機確認）。待測試站確認：Vercel 網址規則與函式打包。

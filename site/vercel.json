@@ -4,6 +4,7 @@
   "installCommand": "",
   "buildCommand": "",
   "outputDirectory": "public",
+  "trailingSlash": false,
   "regions": ["sin1"],
   "rewrites": [
     { "source": "/config.js", "destination": "/api/config" },

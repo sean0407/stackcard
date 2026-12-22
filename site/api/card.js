@@ -42,5 +42,5 @@ export default async function handler(req, res) {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.end(page(lang, t('cardDoc', { n: c.name }), `<main>${cardHTML(c, lang)}</main>
 <div class="act"><a class="btn red" href="/c/${slug}.vcf${ext}">${esc(t('cardSave'))}</a></div>
-<footer><a href="/">${esc(t('cardMake'))}</a></footer>`));
+<footer><a href="/${ext}">${esc(t('cardMake'))}</a></footer>`));
 }
