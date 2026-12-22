@@ -24,7 +24,7 @@ textarea{resize:vertical}
 
 .top{display:flex;align-items:center;gap:10px;padding:10px max(4vw,16px);border-bottom:1px solid var(--line)}
 .logo{display:flex;align-items:center;gap:8px;font:700 19px var(--fh);text-decoration:none;flex:none}
-.logo img{border-radius:3px}.grow{flex:1}.top select{width:auto;flex:none;font-size:14px}.top .btn{flex:none}
+.logo img{border-radius:3px}.grow{flex:1}.top select{width:auto;flex:0 1 auto;min-width:76px;text-overflow:ellipsis;font-size:14px}.top .btn{flex:none}
 #app{max-width:1080px;margin:0 auto;padding:36px max(4vw,16px) 64px}
 .state{color:var(--mute);margin-bottom:16px}
 .home{display:grid;grid-template-columns:1.1fr .9fr;gap:56px;align-items:center;padding-top:5vh}
@@ -88,7 +88,7 @@ summary{cursor:pointer;min-height:44px;padding:10px 0;color:var(--mute)}
   .has .qrpart{order:-1} /* 已有名片：手機一打開先看到 QR code */
 }
 @media (max-width:480px){
-  .top{gap:8px}.logo{font-size:17px;gap:6px}.top select,.top .btn{padding:4px 8px;font-size:13px}
+  .top{gap:8px}.top .grow{flex:1 1 0}.logo{font-size:17px;gap:6px}.top select,.top .btn{padding:4px 8px;font-size:13px}
   .fields,.acts:not(#dlgContact .acts){grid-template-columns:1fr}
   .list li:has(.row){flex-wrap:wrap}.list li:has(.row) .who{flex-basis:100%}
   .card{padding:22px 18px}.card .ln{grid-template-columns:5.5em 1fr;gap:8px}
