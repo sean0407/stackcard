@@ -34,3 +34,30 @@
 - 風險一：LINE 文件的範例 ID token 用 HS256，探索文件寫 ES256。Supabase 用公開金鑰驗證，自動設定可能失敗；失敗就改用 OAuth2 手動設定加 userinfo。T3 開始前先做最小測試。
 - 風險二：LINE 的 Email 要另外申請，且 userinfo 不含 Email。拿不到 Email 就不會自動併帳號，AC1 需要「在設定裡連結其他登入方式」的功能（Supabase 手動連結目前是 beta）。
 - 來源：supabase.com/docs/guides/auth/custom-oauth-providers、auth-identity-linking、developers.line.biz、access.line.me 的 openid-configuration。
+
+
+# 上線方向調查（2026-12-23）
+
+## 主機與資料庫（官方頁面）
+
+- Neon 免費版：每專案 1 GB、每月 100 CU-hours、傳輸 5 GB；閒置 5 分鐘休眠但不停用專案；用完額度會停到下個週期。有新加坡區。檔案儲存每專案 5 GB。沒寫能否商用。來源 neon.com/pricing、neon.com/docs/introduction/regions
+- Cloudflare Workers 免費版：每天 10 萬次請求、每次 CPU 10 毫秒。主約沒找到禁止商用的條文；Service-Specific Terms 與 2027-01-15 生效的新版未讀，公開前要讀。來源 developers.cloudflare.com/workers/platform/pricing、cloudflare.com/terms
+- 實測（2026-12-23）：RSA 驗章加 HMAC 簽章，與 300 列頁面組字，各 20 次全部成功；抓到 12 筆 CPU 時間，中位數 1 毫秒、最高 2 毫秒。未含資料庫查詢。測試程式已移除。
+
+## 開源資源
+
+- 沒有可直接改用的成熟產品，維持自己做。
+- 採用：`jose`（MIT，登入驗章）、`@neondatabase/serverless`（MIT，HTTP 模式）、`libphonenumber-js`（MIT，min 版）。路由少時不用框架，多了再用 Hono（MIT）。
+- 只參考概念：Atomic CRM（MIT）的提醒與筆記；Monica、EspoCRM、Frappe CRM（AGPL）與 Twenty（授權未確認）不抄程式碼。
+- 不採用：Arctic（2026-07 棄用）、Oslo（封存）、jscanify 加 OpenCV.js（約 9 到 13 MB；v1 已有自己的裁切）、HEIC 轉檔套件。
+
+## 市面產品
+
+- HiHello 免費版 2 張名片、每月 5 張掃描；Blinq 免費版 2 張名片，CSV 匯出在 Pro；Wave 免費版 1 張名片，含雙向交換與 CSV；Eight 免費版無限掃正面。Popl、CamCard、Mobilo、Linq、LinkedIn、LINE 多項查不到。
+- App Store 低星評論（只看最近幾頁）反覆出現：付費陷阱、收件人被逼裝 App、展會後沒收到聯絡人、掃錯不確認、強推 AI。
+- 沒查到有同樣「展會當晚清單」的產品；這不等於確定沒有。
+- 來源：hihello.com/pricing、blinq.me/pricing、wavecnct.com/pricing、popl.co/pages/pricing、mobilocard.com/pricing、8card.net、camcard.com 與各 App Store 頁。
+
+## 個資法重點（law.moj.gov.tw，I0050021）
+
+第 8 條蒐集時告知、第 11 條刪除、第 20 條拒絕行銷。做法：回傳表單寫明用途、帳號內可刪除、不拿聯絡人行銷、條款寫明名片影像會送 Anthropic 辨識。

@@ -10,3 +10,10 @@
 - `docs/PRD.md` 已同步更新為 v1.1。下一步：Sean 登入 Supabase（wafidance）後建測試資料庫、套用兩個 migration、設 Vercel 環境變數、接 Google 登入，再照 `site/README.md` 逐項驗收。
 - 測試站：https://stackcard-test.vercel.app （Vercel 專案 stackcard-test，連動 GitHub main，push 即部署）。2026-12-22 已確認：網址規則（含結尾斜線、`.vcf`、`openExternalBrowser`）、安全標頭、內部檔案 404。尚未接資料庫，名片頁回 503 是預期。
 - 接續方式：讀 spec.md、tasks.md、goal.md，檢查 git 與網站實際狀態，再做下一個可開始的切片。
+
+## 2026-12-23 方向更新
+
+- 改用 Neon 加 Cloudflare，範圍見 spec.md 的 L 與 M 表；Supabase 測試專案不建了。先前 T1、T2 的測試站驗收併入 N1。
+- Cloudflare 免費版運算時間已實測可行，數據在 research.md。資料庫連線與檔案儲存尚未實測。
+- 未找到 Sean 名下的網域（Cloudflare 清單為空、Vercel 沒有、專案文件沒有）；不擋開工。
+- 下一步：S0。
