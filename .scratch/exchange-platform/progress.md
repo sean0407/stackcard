@@ -7,5 +7,6 @@
 - T1 證據：AC12、AC13 本機自動測試通過；AC3 只驗了檔案格式；AC20 本機模擬 0.2 秒，線上未量。
 - T2 證據（本機）：AC4、AC5、AC14 自動測試通過（`site/test/exchange*.test.mjs`）；測試站與真機尚未驗證。
 - 待確認：spec.md 的 U1 到 U6。U2 到 U5 已查文件，見 research.md，尚未實際串接。
-- `docs/PRD.md` 已同步更新為 v1.1。下一步：Sean 登入 Supabase（wafidance）後建測試站。
+- `docs/PRD.md` 已同步更新為 v1.1。下一步：Sean 登入 Supabase（wafidance）後建測試資料庫、套用兩個 migration、設 Vercel 環境變數、接 Google 登入，再照 `site/README.md` 逐項驗收。
+- 測試站：https://stackcard-test.vercel.app （Vercel 專案 stackcard-test，連動 GitHub main，push 即部署）。2026-12-22 已確認：網址規則（含結尾斜線、`.vcf`、`openExternalBrowser`）、安全標頭、內部檔案 404。尚未接資料庫，名片頁回 503 是預期。
 - 接續方式：讀 spec.md、tasks.md、goal.md，檢查 git 與網站實際狀態，再做下一個可開始的切片。
