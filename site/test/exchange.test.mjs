@@ -1,7 +1,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { anon, clearHits as clear, newUser, save, sql } from './helpers.mjs';
+import { spawn } from 'node:child_process';
+import { anon, clearHits as clear, dbUrl, newUser, save, sql } from './helpers.mjs';
 const COLS = 'id,status,fields,registered';
 let A, B, a, b;
 before(async () => { clear(); A = await newUser(); B = await newUser();
@@ -152,4 +153,14 @@ test('複審：待確認滿了，刪除過的人也不能再塞進來', async ()
   clear(); const C = await newUser(), D = await newUser(); const c = (await save(C, { name: '丙' })).data; await save(D, { name: '丁' }); const go = () => D.sb.rpc('exchange_cards', { p_owner: D.id, p_slug: c.slug });
   try { await go(); await C.sb.rpc('delete_contact', { p_contact: (await box(C))[0].id }); sql(`insert into public.contacts (owner,status,fields) select '${C.id}','pending','{"name":"x"}' from generate_series(1,300)`); assert.equal((await go()).error?.message, 'rate_limited'); }
   finally { await C.drop(); await D.drop(); }
+});
+
+test('複審：封鎖時，另一個分頁剛收下的名片不會被一起刪掉', async () => {
+  clear(); const C = await newUser(); const c = (await save(C, { name: '丙' })).data;
+  try {
+    await reply(c.slug, { name: '甲', line: 'same' }); await reply(c.slug, { name: '乙', line: 'same' }); const [x, y] = await box(C);
+    const other = spawn('psql', [dbUrl, '-qc', `begin; update public.contacts set status='kept' where id='${y.id}'; select pg_sleep(1.2); commit`], { stdio: 'ignore' }), end = new Promise(r => other.on('close', r));
+    await new Promise(r => setTimeout(r, 500)); assert.ifError((await C.sb.rpc('block_contact', { p_contact: x.id })).error); await end;
+    const r = await box(C); assert.equal(r.length, 1); assert.equal(r[0].id, y.id);
+  } finally { await C.drop(); }
 });

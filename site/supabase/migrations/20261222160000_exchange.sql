@@ -240,7 +240,7 @@ end $$;
 -- 封鎖：刪掉這筆與同一人的其他待確認，之後對方再送都收不到。
 create function public.block_contact(p_contact uuid) returns void
 language plpgsql volatile security definer set search_path = '' as $$
-declare k public.contacts;
+declare k public.contacts; r public.contacts;
 begin
   perform pg_advisory_xact_lock(hashtextextended(auth.uid()::text, 1)); -- 先鎖再讀，兩個分頁同時按才不會留下兩筆封鎖
   select * into k from public.contacts where id = p_contact and owner = auth.uid();
@@ -248,8 +248,11 @@ begin
   insert into public.blocks (owner, label, peer, emails, phones, lines)
     values (k.owner, k.fields->>'name', k.peer, private.emails_of(k.fields), -- 有手機就只擋手機：市話常是公司總機，會誤傷同事
     private.phones_of(case when k.fields ? 'mobile' then k.fields - 'phone' else k.fields end), private.lines_of(k.fields));
-  perform private.drop_contact(c) from public.contacts c where c.owner = k.owner and (c.id = k.id
-    or (c.status = 'pending' and private.is_blocked(k.owner, c.peer, c.fields)));
+  -- for update：等別的分頁按完「收下」再重新判斷，不會誤刪剛收下的
+  for r in select * from public.contacts c where c.owner = k.owner and (c.id = k.id
+    or (c.status = 'pending' and private.is_blocked(k.owner, c.peer, c.fields))) for update loop
+    perform private.drop_contact(r);
+  end loop;
 end $$;
 
 create function public.report_contact(p_contact uuid, p_reason text, p_detail text) returns void

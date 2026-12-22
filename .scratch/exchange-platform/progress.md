@@ -1,6 +1,6 @@
 # 進度
 
-- 狀態：規格已由 Sean 定案（2026-12-22）。T1、T2 程式在 `site/`，本機 61 項測試與審查完成；還沒建立 Supabase 專案。
+- 狀態：規格已由 Sean 定案（2026-12-22）。T1、T2 程式在 `site/`，本機 62 項測試與審查完成；還沒建立 Supabase 專案。
 - 已有：v1 artifact（版本 1796847433-fce8、commit b9a0934）；Supabase 的 stackcard 組織（免費，沒有專案）。
 - T0 已由 Sean 決定跳過。
 - T1 還缺：測試站、真的 Google 登入、iPhone 與 Android 真機、Vercel 上的網址規則、線上 AC20（見 `site/README.md`「測試站上線檢查」）。
