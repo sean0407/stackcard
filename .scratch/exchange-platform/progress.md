@@ -1,10 +1,11 @@
 # 進度
 
-- 狀態：規格已由 Sean 定案（2026-12-22）。T1 程式在 `site/`，本機 32 項測試與兩邊審查完成；還沒建立 Supabase 專案，也沒部署。
+- 狀態：規格已由 Sean 定案（2026-12-22）。T1、T2 程式在 `site/`，本機 61 項測試與審查完成；還沒建立 Supabase 專案。
 - 已有：v1 artifact（版本 1796847433-fce8、commit b9a0934）；Supabase 的 stackcard 組織（免費，沒有專案）。
 - T0 已由 Sean 決定跳過。
 - T1 還缺：測試站、真的 Google 登入、iPhone 與 Android 真機、Vercel 上的網址規則、線上 AC20（見 `site/README.md`「測試站上線檢查」）。
 - T1 證據：AC12、AC13 本機自動測試通過；AC3 只驗了檔案格式；AC20 本機模擬 0.2 秒，線上未量。
+- T2 證據（本機）：AC4、AC5、AC14 自動測試通過（`site/test/exchange*.test.mjs`）；測試站與真機尚未驗證。
 - 待確認：spec.md 的 U1 到 U6。U2 到 U5 已查文件，見 research.md，尚未實際串接。
 - `docs/PRD.md` 已同步更新為 v1.1。下一步：Sean 登入 Supabase（wafidance）後建測試站。
 - 接續方式：讀 spec.md、tasks.md、goal.md，檢查 git 與網站實際狀態，再做下一個可開始的切片。

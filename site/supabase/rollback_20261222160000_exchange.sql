@@ -1,5 +1,5 @@
 -- 回滾 20261222160000_exchange.sql。會刪除名片匣、封鎖名單與檢舉紀錄，正式環境執行前先備份並問 Sean。
-drop function if exists public.report_card(text, text, text), public.report_contact(uuid, text, text), public.block_contact(uuid),
+drop function if exists public.report_card(text, text, text), public.report_contact(uuid, text, text), public.block_contact(uuid), public.delete_contact(uuid),
   public.exchange_cards(uuid, text), public.submit_reply(text, jsonb, uuid), public.public_card(text);
 drop table if exists private.reports, public.blocks, public.contacts;
 drop schema if exists private cascade;

@@ -71,7 +71,7 @@ test('審查：翻過很多頁後，新交換的名片仍會出現', async () =>
     sql(`insert into public.contacts (owner,status,fields,created_at) select '${u.id}','kept',jsonb_build_object('name','舊'||i),now()-interval '1 day'-i*interval '1 minute' from generate_series(1,130) i`);
     const p = await open(u, 375); await p.goto(web.base + '/#box'); await p.click('#more'); await p.locator('#keptList', { hasText: '舊130' }).waitFor(); assert.ok(await p.locator('#more').isHidden());
     sql(`insert into public.contacts (owner,status,fields) values ('${u.id}','kept','{"name":"剛交換的"}')`); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await p.locator('#keptList', { hasText: '剛交換的' }).waitFor(); assert.ok((await p.textContent('#keptList')).includes('舊129'));
+    await p.locator('#keptList', { hasText: '剛交換的' }).waitFor(); assert.ok((await p.textContent('#keptList')).includes('舊129')); assert.ok(await p.locator('#more').isVisible());
   } finally { await u.drop(); }
 });
 test('審查：讀取途中在別的分頁換帳號，不會把兩個人的資料配在一起', async () => {
@@ -80,4 +80,15 @@ test('審查：讀取途中在別的分頁換帳號，不會把兩個人的資�
     const p = await open(A, 375); let n = 0; await p.route('**/rest/v1/my_cards*', async r => { if (!n++) { await p.evaluate(s => { const k = Object.keys(localStorage).find(x => x.endsWith('-auth-token')); localStorage.setItem(k, s); }, JSON.stringify(B.session)); } await r.continue(); });
     await p.goto(`${web.base}/c/${c.slug}`); await p.waitForTimeout(1200); await p.click('#reply'); await p.locator('#rMine', { hasText: '帳號乙' }).waitFor(); assert.ok(!(await p.textContent('#rMine')).includes('帳號甲'));
   } finally { await A.drop(); await B.drop(); await C.drop(); }
+});
+
+test('複審：超過 500 張、同一時間建立的名片，翻頁與重讀都不重複不漏', async () => {
+  const u = await newUser();
+  try {
+    sql(`insert into public.contacts (owner,status,fields) select '${u.id}','kept',jsonb_build_object('name','同時'||i) from generate_series(1,730) i`);
+    const p = await open(u, 375); await p.goto(web.base + '/#box'); const n = k => p.waitForFunction(k => document.querySelectorAll('#keptList li').length === k, k);
+    for (let k = 100; k < 730; k += 100) { await n(k); await p.click('#more'); } await n(730); assert.ok(await p.locator('#more').isHidden());
+    sql(`insert into public.contacts (owner,status,fields,created_at) values ('${u.id}','kept','{"name":"新的"}',now()+interval '1 second')`); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.locator('#keptList', { hasText: '新的' }).waitFor();
+    assert.equal(await p.evaluate(() => new Set([...document.querySelectorAll('#keptList [data-open]')].map(e => e.dataset.open)).size), 730); assert.ok(await p.locator('#more').isVisible());
+  } finally { await u.drop(); }
 });

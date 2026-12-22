@@ -37,13 +37,13 @@ test('AC13 名片匣、封鎖名單、檢舉都不能越權', async () => {
   const id = (await box(A))[0].id;
   assert.deepEqual((await B.sb.from('contacts').select(COLS).eq('id', id)).data, []);
   assert.deepEqual((await B.sb.from('contacts').update({ status: 'kept' }).eq('id', id).select('id')).data, []);
-  assert.deepEqual((await B.sb.from('contacts').delete().eq('id', id).select('id')).data, []);
+  await B.sb.rpc('delete_contact', { p_contact: id }); assert.equal((await box(A)).length, 2);
   assert.equal((await B.sb.rpc('block_contact', { p_contact: id })).error?.message, 'not_found');
   assert.equal((await B.sb.rpc('report_contact', { p_contact: id, p_reason: 'spam', p_detail: '' })).error?.message, 'not_found');
   assert.equal((await A.sb.from('contacts').select('peer')).error?.code, '42501'); // 不外洩對方帳號
   assert.equal((await A.sb.from('blocks').select('peer')).error?.code, '42501');
   for (const q of [A.sb.from('contacts').insert({ owner: A.id, status: 'kept', fields: { name: 'x' } }), A.sb.from('contacts').update({ fields: { name: 'x' } }).eq('id', id), A.sb.from('blocks').insert({ owner: A.id, label: 'x' }), A.sb.from('my_cards').update({ suspended: false }).eq('id', a.id),
-    anon.from('contacts').select(COLS), anon.from('blocks').select('id'), anon.from('contacts').delete().eq('id', id), anon.rpc('block_contact', { p_contact: id }), anon.rpc('report_contact', { p_contact: id, p_reason: 'spam', p_detail: '' })]) assert.equal((await q).error?.code, '42501');
+    anon.from('contacts').select(COLS), anon.from('blocks').select('id'), anon.from('contacts').delete().eq('id', id), A.sb.from('contacts').delete().eq('id', id), anon.rpc('delete_contact', { p_contact: id }), anon.rpc('block_contact', { p_contact: id }), anon.rpc('report_contact', { p_contact: id, p_reason: 'spam', p_detail: '' })]) assert.equal((await q).error?.code, '42501');
   assert.ok((await A.sb.schema('private').from('reports').select('*')).error);
   assert.equal((await box(A)).length, 2);
 });
@@ -124,7 +124,7 @@ test('審查：刪除過的人再來交換要先待確認；自己主動交換�
   const C = await newUser(), D = await newUser(); const c = (await save(C, { name: '丙' })).data, d = (await save(D, { name: '丁' })).data;
   const go = (u, s) => u.sb.rpc('exchange_cards', { p_owner: u.id, p_slug: s });
   try {
-    await go(D, c.slug); assert.equal((await box(C))[0].status, 'kept'); await C.sb.from('contacts').delete().eq('id', (await box(C))[0].id);
+    await go(D, c.slug); assert.equal((await box(C))[0].status, 'kept'); await C.sb.rpc('delete_contact', { p_contact: (await box(C))[0].id });
     await go(D, c.slug); assert.equal((await box(C))[0].status, 'pending'); await go(C, d.slug); const r = await box(C); assert.equal(r.length, 1); assert.equal(r[0].status, 'kept');
   } finally { await C.drop(); await D.drop(); }
 });
@@ -132,4 +132,24 @@ test('審查：名片被停用後，不能刪掉重建', async () => {
   const C = await newUser(); const c = (await save(C, { name: 'x' })).data;
   try { sql(`update public.my_cards set suspended=true where id='${c.id}'`); assert.deepEqual((await C.sb.from('my_cards').delete().eq('id', c.id).select('id')).data, []); assert.ok((await save(C, { name: 'y' })).error); }
   finally { await C.drop(); }
+});
+
+test('複審：刪除後用原本的 key 重送，不會再出現', async () => {
+  const C = await newUser(); const c = (await save(C, { name: 'x' })).data, k = randomUUID();
+  try { await reply(c.slug, { name: 'n', line: 'l' }, k); await C.sb.rpc('delete_contact', { p_contact: (await box(C))[0].id }); assert.equal((await reply(c.slug, { name: 'n', line: 'l' }, k)).data, 'ok'); assert.equal((await box(C)).length, 0); } finally { await C.drop(); }
+});
+test('複審：刪除和交換同時進行，不會死結，也不會直接塞回已收下', async () => {
+  clear(); const C = await newUser(), D = await newUser(); const c = (await save(C, { name: '丙' })).data, d = (await save(D, { name: '丁' })).data;
+  const go = (u, s) => u.sb.rpc('exchange_cards', { p_owner: u.id, p_slug: s }), del = id => C.sb.rpc('delete_contact', { p_contact: id });
+  try {
+    for (let i = 0; i < 12; i++) {
+      await go(C, d.slug); const id = (await box(C))[0].id; let rs = await Promise.all([del(id), go(D, c.slug), go(D, c.slug)]); rs.forEach(r => assert.ifError(r.error)); assert.ok((await box(C)).every(x => x.status === 'pending'));
+      await go(D, c.slug); rs = await Promise.all([go(C, d.slug), del((await box(C))[0].id), go(D, c.slug)]); rs.forEach(r => assert.ifError(r.error)); assert.ok((await box(C)).length <= 1); clear();
+    }
+  } finally { await C.drop(); await D.drop(); }
+});
+test('複審：待確認滿了，刪除過的人也不能再塞進來', async () => {
+  clear(); const C = await newUser(), D = await newUser(); const c = (await save(C, { name: '丙' })).data; await save(D, { name: '丁' }); const go = () => D.sb.rpc('exchange_cards', { p_owner: D.id, p_slug: c.slug });
+  try { await go(); await C.sb.rpc('delete_contact', { p_contact: (await box(C))[0].id }); sql(`insert into public.contacts (owner,status,fields) select '${C.id}','pending','{"name":"x"}' from generate_series(1,300)`); assert.equal((await go()).error?.message, 'rate_limited'); }
+  finally { await C.drop(); await D.drop(); }
 });

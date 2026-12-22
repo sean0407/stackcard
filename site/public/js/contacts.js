@@ -4,11 +4,14 @@ const $ = id => document.getElementById(id), COLS = 'id,status,fields,registered
 
 export function contactBox({ sb, user, t, lang, toast }) {
   let wait = [], kept = [], blocked = [], more = false, state = 'loading', seq = 0, cur = null, job = null, busy = false;
-  const list = (s, from, n) => sb.from('contacts').select(COLS).eq('status', s).order('created_at', { ascending: false }).order('id').range(from, from + n - 1);
+  const list = (s, n, last) => { // 接著上一筆往下讀，讀到一半有新名片進來也不會重複或漏掉
+    const q = sb.from('contacts').select(COLS).eq('status', s);
+    return (last ? q.or(`created_at.lt."${last.created_at}",and(created_at.eq."${last.created_at}",id.gt.${last.id})`) : q).order('created_at', { ascending: false }).order('id').limit(n);
+  };
   async function many(n) { // 資料庫一次最多給 1000 筆
     let data = [];
-    for (let i = 0; i < n; i += 500) { const r = await list('kept', i, Math.min(500, n - i)); if (r.error) return r; data = [...data, ...r.data]; if (r.data.length < 500) break; }
-    return { data };
+    while (data.length <= n) { const ask = Math.min(500, n + 1 - data.length), r = await list('kept', ask, data.at(-1)); if (r.error) return r; data = [...data, ...r.data]; if (r.data.length < ask) break; }
+    return { data: data.slice(0, n), more: data.length > n }; // 多讀一筆，才知道後面還有沒有
   }
   const find = id => [...wait, ...kept].find(c => c.id === id);
   const row = c => `<li><button class="who" data-open="${c.id}"><b>${esc(c.fields.name)}</b><span>${esc([c.fields.title, c.fields.company].filter(Boolean).join(' · ') || c.fields.mobile || c.fields.phone || c.fields.email || c.fields.line || '')}</span></button>`
@@ -26,10 +29,10 @@ export function contactBox({ sb, user, t, lang, toast }) {
   async function load() {
     const u = user(), n = ++seq; if (!u) return;
     const want = Math.max(PAGE, kept.length); // 已經往下翻過就讀到同樣多，不收合
-    const [a, b, c] = await Promise.all([list('pending', 0, 300), many(want), sb.from('blocks').select('id,label').order('created_at', { ascending: false }).limit(200)]);
+    const [a, b, c] = await Promise.all([list('pending', 300), many(want), sb.from('blocks').select('id,label').order('created_at', { ascending: false }).limit(200)]);
     if (n !== seq || user() !== u) return;
     if (a.error || b.error || c.error) { if (state !== 'ok') { state = 'err'; draw(); } return; }
-    wait = a.data; kept = b.data; more = kept.length === want; blocked = c.data; state = 'ok'; draw();
+    wait = a.data; kept = b.data; more = b.more; blocked = c.data; state = 'ok'; draw();
   }
   async function act(fn, ok) {
     if (busy) return false; busy = true; const u = user();
@@ -64,9 +67,9 @@ export function contactBox({ sb, user, t, lang, toast }) {
   };
   $('boxRetry').onclick = () => { state = 'loading'; draw(); load(); };
   $('more').onclick = async () => {
-    const u = user(), n = seq, { data, error } = await list('kept', kept.length, PAGE); if (user() !== u || n !== seq) return;
+    const u = user(), n = seq, { data, error } = await list('kept', PAGE + 1, kept.at(-1)); if (user() !== u || n !== seq) return;
     if (error) return toast('boxFail');
-    kept = [...kept, ...data.filter(c => !find(c.id))]; more = data.length === PAGE; draw();
+    kept = [...kept, ...data.slice(0, PAGE).filter(c => !find(c.id))]; more = data.length > PAGE; draw();
   };
   $('cKeep').onclick = () => keep(cur.id); $('cDel').onclick = () => ask('del', cur); $('cBlock').onclick = () => ask('block', cur);
   $('cVcf').onclick = () => {
@@ -75,7 +78,7 @@ export function contactBox({ sb, user, t, lang, toast }) {
   };
   $('askYes').onclick = async () => {
     const id = cur.id, k = job;
-    if (!await act(() => k === 'del' ? sb.from('contacts').delete().eq('id', id) : sb.rpc('block_contact', { p_contact: id }), k === 'del' ? 'deleted' : 'blocked')) return;
+    if (!await act(() => k === 'del' ? sb.rpc('delete_contact', { p_contact: id }) : sb.rpc('block_contact', { p_contact: id }), k === 'del' ? 'deleted' : 'blocked')) return;
     $('dlgAsk').close(); $('dlgContact').close(); drop(id); load();
   };
   $('cReport').onclick = () => $('dlgReport').showModal();
