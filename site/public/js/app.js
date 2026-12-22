@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const pref = v => { try { if (v) localStorage.setItem('sc-lang', v); return localStorage.getItem('sc-lang'); } catch { return v || null; } }; // 瀏覽器封鎖儲存時也要能用
 let lang = LANGS.includes(pref()) ? pref() : pickLang(navigator.language);
 const t = (k, v) => tr(lang, k, v);
-let user = null, card = null, dirty = false, busy = false, view = 'loading', stateKey = 'loading', edits = 0, latest = null, rev = 0;
+let user = null, card = null, dirty = false, busy = false, view = 'loading', stateKey = 'loading', edits = 0, latest = null, rev = 0, base = null, syncNo = 0, syncLater = false; // base：畫面載入時的內容，用來分辨使用者改了哪些
 const COLS = 'id,slug,version,fields,hidden';
 
 const cfg = window.STACKCARD || {};
@@ -64,7 +64,7 @@ function drawOut() {
 }
 
 const drawFull = () => { $('fullQr').innerHTML = qrSvg(link()); $('fullName').textContent = card.fields.name; };
-function adopt(row) { card = row; dirty = false; edits = 0; drawForm(row.fields, row.hidden); drawOut(); saveState(''); }
+function adopt(row) { card = row; base = row; dirty = false; edits = 0; drawForm(row.fields, row.hidden); drawOut(); saveState(''); }
 const fetchCard = () => sb.from('my_cards').select(COLS).order('created_at').limit(1);
 
 /* ---- 資料 ---- */
@@ -78,7 +78,7 @@ async function load() {
   card = null; dirty = true; edits = 0;
   // 第一次使用：先帶入 Google 帳號的姓名與 Email。Email 可能是私人信箱，預設不公開，由使用者自己勾
   const m = u.user_metadata || {};
-  drawForm({ name: m.full_name || m.name || '', email: u.email || '' }, u.email ? ['email'] : []); drawOut(); saveState('');
+  drawForm({ name: m.full_name || m.name || '', email: u.email || '' }, u.email ? ['email'] : []); base = read(); drawOut(); saveState('');
 }
 async function save(e) {
   e?.preventDefault(); if (busy) return;
@@ -91,7 +91,7 @@ async function save(e) {
     if (error?.message === 'card_conflict') return await conflict(u);
     if (error?.message === 'account_changed') return saveState('accountChanged', true);
     if (error) throw error;
-    card = data; dirty = edits !== at; drawOut(); saveState(dirty ? 'unsaved' : 'saved'); tell();
+    card = data; base = data; dirty = edits !== at; drawOut(); saveState(dirty ? 'unsaved' : 'saved'); tell();
   } catch (err) { console.error(err.message); if (user === u) saveState('saveFail', true); }
   finally { setBusy(false); }
 }
@@ -104,19 +104,33 @@ async function conflict(u) {
   $('latest').innerHTML = cardHTML(Object.fromEntries(Object.entries(latest.fields).filter(([k]) => !latest.hidden.includes(k))), lang);
   $('dlgConflict').showModal();
 }
-function setBusy(b) { busy = b; for (const i of ['save', 'rotate', 'rotYes']) $(i).disabled = b; }
+function setBusy(b) { busy = b; for (const i of ['save', 'rotate', 'rotYes']) $(i).disabled = b; if (!b) resync(); }
+/* 只套用使用者真的改過的欄位與公開設定，其他一律用最新版，才不會把別處已隱藏的資料又公開 */
+function merge(row) {
+  const mine = read(), fields = { ...row.fields }, hidden = [];
+  for (const k of FIELDS) {
+    if ((mine.fields[k] || '') !== (base.fields[k] || '')) { if (mine.fields[k]) fields[k] = mine.fields[k]; else delete fields[k]; }
+    const h = mine.hidden.includes(k), changed = h !== base.hidden.includes(k);
+    if (changed ? h : row.hidden.includes(k)) hidden.push(k);
+  }
+  return { fields, hidden };
+}
 
 /* 別的分頁存檔或換連結後，這裡也要跟上，才不會拿失效的 QR code 給人掃 */
 const chan = window.BroadcastChannel ? new BroadcastChannel('stackcard') : null;
 const tell = () => chan?.postMessage('card');
 async function sync() {
-  if (!user || busy || view !== 'edit' || document.querySelector('dialog[open]:not(#dlgFull)')) return;
-  const u = user, r = rev, { data, error } = await fetchCard();
-  if (error || user !== u || rev !== r || busy || !data[0]) return;
+  if (!user || view !== 'edit') return;
+  if (busy || document.querySelector('dialog[open]:not(#dlgFull)')) { syncLater = true; return; } // 忙完或關掉視窗再補
+  const u = user, r = rev, n = ++syncNo, { data, error } = await fetchCard();
+  if (n !== syncNo || user !== u) return; // 只採用最後一次的回應
+  if (busy || rev !== r) { syncLater = true; resync(); return; }
+  if (error || !data[0]) return;
   const row = data[0];
-  if (!edits && row.version !== card?.version) return adopt(row);
+  if ((!dirty || !edits) && row.version !== card?.version) return adopt(row);
   if (card && card.id === row.id && card.slug !== row.slug) { card.slug = row.slug; drawOut(); }
 }
+function resync() { if (syncLater && !busy && !document.querySelector('dialog[open]:not(#dlgFull)')) { syncLater = false; sync(); } }
 async function rotate() {
   if (busy) return; const u = user;
   setBusy(true); rev++; $('rotErr').hidden = true;
@@ -131,7 +145,7 @@ async function rotate() {
 function session(s) {
   const id = s?.user?.id;
   if (id && id === user?.id) return; // 換新權杖或切回分頁時不要重畫，避免清掉輸入
-  user = s?.user || null; card = null; latest = null; dirty = false; edits = 0; rev++;
+  user = s?.user || null; card = null; base = null; syncLater = false; latest = null; dirty = false; edits = 0; rev++;
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   // 共用電腦：上一位使用者的資料不能留在頁面裡
   for (const i of ['fields', 'preview', 'qr', 'fullQr', 'fullName', 'copyUrl', 'latest', 'saveState', 'qrNote', 'rotErr']) $(i).textContent = '';
@@ -158,7 +172,8 @@ $('logout').onclick = async () => { if (dirty && edits && !confirm(t('leave'))) 
 $('retry').onclick = load;
 $('full').onclick = () => { drawFull(); $('dlgFull').showModal(); };
 $('useNew').onclick = () => { $('dlgConflict').close(); adopt(latest); };
-$('useMine').onclick = () => { card = latest; $('dlgConflict').close(); save(); };
+$('useMine').onclick = () => { const m = merge(latest); card = latest; base = latest; drawForm(m.fields, m.hidden); drawOut(); $('dlgConflict').close(); save(); };
+document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () => setTimeout(resync)));
 if (chan) chan.onmessage = sync;
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText(link()); toast('copied'); } catch { $('copyUrl').textContent = link(); $('dlgCopy').showModal(); } };

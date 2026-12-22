@@ -11,7 +11,7 @@ const T = {
     editTitle: '我的名片', editLead: '填好後按「儲存」，就能把 QR code 給人掃。', show: '公開', showAria: '公開「{f}」', nameNeed: '請先填姓名。',
     save: '儲存', saving: '儲存中…', saved: '已儲存', unsaved: '有修改還沒儲存', saveFail: '沒有存成功，請檢查網路後再按一次「儲存」。', loadFail: '讀不到你的名片，請檢查網路後重試。', retry: '重試', loading: '讀取中…',
     qrNeed: '儲存後，這裡會出現你的 QR code。', qrStale: 'QR code 打開的是上次儲存的內容。', qrFull: '全螢幕顯示 QR code', qrAlt: '名片連結的 QR code', open: '看對方看到的畫面', copy: '複製連結', copied: '已複製連結', copyFail: '沒辦法自動複製，請長按連結複製：', share: '分享', close: '關閉',
-    rotate: '換掉連結', rotateTitle: '要換掉這個連結嗎？', rotateBody: '舊的連結和 QR code 會立刻失效，印出去或傳出去的都不能再用。', rotateYes: '換掉連結', cancel: '取消', conflictTitle: '這張名片在別的地方改過', conflictBody: '下面是最新的內容。要改用最新版，還是用你剛剛輸入的蓋過去？', useNew: '改用最新版', useMine: '用我剛剛輸入的', accountChanged: '登入的帳號變了，這次沒有儲存。', inApp: '這個 App 裡不能用 Google 登入。請點選單，用手機的瀏覽器打開這個網頁。', rotated: '已換成新連結，舊的已失效', rotateFail: '沒有換成功，請再試一次。',
+    rotate: '換掉連結', rotateTitle: '要換掉這個連結嗎？', rotateBody: '舊的連結和 QR code 會立刻失效，印出去或傳出去的都不能再用。', rotateYes: '換掉連結', cancel: '取消', conflictTitle: '這張名片在別的地方改過', conflictBody: '下面是最新的內容。可以改用最新版，或只把你剛剛改過的欄位套上去再儲存。', useNew: '改用最新版', useMine: '套用我改的欄位', accountChanged: '登入的帳號變了，這次沒有儲存。', inApp: '這個 App 裡不能用 Google 登入。請點選單，用手機的瀏覽器打開這個網頁。', rotated: '已換成新連結，舊的已失效', rotateFail: '沒有換成功，請再試一次。',
     preview: '對方會看到', cardSave: '存進通訊錄', cardMake: '做一張自己的名片', call: '撥號', noCardTitle: '找不到這張名片', noCard: '連結可能打錯了，或名片主人已經換掉連結。請向對方要新的。', cardErrTitle: '現在讀不到這張名片', cardErr: '請稍等一下再重新整理。', cardDoc: '{n} 的名片', configFail: '網站設定不完整，暫時不能登入。', back: '回首頁', leave: '有修改還沒儲存，確定要登出嗎？'
   },
   en: {
@@ -22,7 +22,7 @@ const T = {
     editTitle: 'My card', editLead: 'Fill it in and save, then let people scan the QR code.', show: 'Public', showAria: 'Make “{f}” public', nameNeed: 'Enter your name first.',
     save: 'Save', saving: 'Saving…', saved: 'Saved', unsaved: 'You have unsaved changes', saveFail: 'Not saved. Check your connection and press Save again.', loadFail: 'Could not load your card. Check your connection and try again.', retry: 'Try again', loading: 'Loading…',
     qrNeed: 'Your QR code appears here after you save.', qrStale: 'The QR code opens the last saved version.', qrFull: 'Show QR code full screen', qrAlt: 'QR code linking to your card', open: 'See what others see', copy: 'Copy link', copied: 'Link copied', copyFail: 'Could not copy automatically. Press and hold to copy:', share: 'Share', close: 'Close',
-    rotate: 'Replace link', rotateTitle: 'Replace this link?', rotateBody: 'The old link and QR code stop working right away, including any you have printed or sent.', rotateYes: 'Replace link', cancel: 'Cancel', conflictTitle: 'This card was changed somewhere else', conflictBody: 'Below is the latest version. Use it, or replace it with what you just entered?', useNew: 'Use latest version', useMine: 'Use what I entered', accountChanged: 'The signed-in account changed, so nothing was saved.', inApp: 'Google sign-in does not work inside this app. Open the menu and choose to open this page in your browser.', rotated: 'New link ready. The old one no longer works', rotateFail: 'The link was not replaced. Please try again.',
+    rotate: 'Replace link', rotateTitle: 'Replace this link?', rotateBody: 'The old link and QR code stop working right away, including any you have printed or sent.', rotateYes: 'Replace link', cancel: 'Cancel', conflictTitle: 'This card was changed somewhere else', conflictBody: 'Below is the latest version. Use it, or apply only the fields you just changed and save?', useNew: 'Use latest version', useMine: 'Apply my changes', accountChanged: 'The signed-in account changed, so nothing was saved.', inApp: 'Google sign-in does not work inside this app. Open the menu and choose to open this page in your browser.', rotated: 'New link ready. The old one no longer works', rotateFail: 'The link was not replaced. Please try again.',
     preview: 'What others will see', cardSave: 'Save to contacts', cardMake: 'Make your own card', call: 'Call', noCardTitle: 'Card not found', noCard: 'The link may be mistyped, or its owner has replaced it. Ask them for the new one.', cardErrTitle: 'This card cannot be loaded right now', cardErr: 'Please wait a moment and refresh.', cardDoc: '{n}’s card', configFail: 'The site is not fully set up, so sign-in is unavailable.', back: 'Home', leave: 'You have unsaved changes. Sign out anyway?'
   }
 };
@@ -33,8 +33,8 @@ export const tr = (lang, k, v) => { const s = T[lang]?.[k] ?? T['zh-Hant'][k] ??
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const parts = s => String(s || '').split(/\s+\/\s+|\s*[\n；;]\s*/).map(x => x.trim()).filter(Boolean);
 
-/* 網址本身可以有 / 和 ;，只在換行、「空白/空白」、全形分號、分號加空白時拆開 */
-export const urls = s => String(s || '').split(/\s+\/\s+|\s*[\n；]\s*|;\s+/).map(x => x.trim()).filter(Boolean);
+/* 網址本身可以有 / 和 ;，只在換行、「空白/空白」，或分號後面接空白、http 時拆開 */
+export const urls = s => String(s || '').split(/\s+\/\s+|\s*\n\s*|[;；](?=\s|https?:\/\/)/i).map(x => x.trim()).filter(Boolean);
 
 /* 只放行 http／https；沒寫開頭的網域補 https */
 export function webUrl(s) {

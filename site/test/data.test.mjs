@@ -99,8 +99,8 @@ test('資料庫層最多三張', async () => {
 });
 test('網址裡的分號要保留', async () => {
   const C = await newUser();
-  try { const { data } = await save(C, { name: 'n', website: 'https://example.com/a;lang=zh\nb.example.com' });
-    const v = await (await get('/c/' + data.slug + '.vcf')).text(); assert.match(v, /URL:https:\/\/example\.com\/a;lang=zh\r\n/); assert.match(v, /URL:https:\/\/b\.example\.com\//);
+  try { const { data } = await save(C, { name: 'n', website: 'https://example.com/a;lang=zh\nb.example.com；https://c.example.com/x；y' });
+    const v = await (await get('/c/' + data.slug + '.vcf')).text(); assert.match(v, /URL:https:\/\/example\.com\/a;lang=zh\r\n/); assert.match(v, /URL:https:\/\/b\.example\.com\//); assert.match(v, /URL:https:\/\/c\.example\.com\/x%EF%BC%9By\r\n/);
   } finally { await C.drop(); }
 });
 test('在 LINE 裡打開時，存檔與做名片都改用外部瀏覽器', async () => {

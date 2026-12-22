@@ -121,3 +121,38 @@ test('App 內建瀏覽器登入：LINE 轉外部瀏覽器，其他給說明', as
   p = await open(null, 375, 740, { userAgent: 'Mozilla/5.0 (iPhone) Instagram 300' }); await p.goto(web.base); await p.click('#login'); await p.getByText('用手機的瀏覽器打開').waitFor();
 });
 test('樣式不能依賴舊手機不支援的 light-dark()', async () => { assert.ok(!(await (await fetch(web.base + '/css/site.css')).text()).includes('light-dark(')); });
+
+test('衝突時套用我改的欄位，不會把別處隱藏的電話又公開', async () => {
+  const u = await newUser(); await save(u, { name: 'n', mobile: '0900111222', dept: '舊部門' });
+  try {
+    const a = await open(u, 375); await a.goto(web.base); await a.locator('#qr svg').waitFor();
+    const b = await a.context().newPage(); await b.goto(web.base); await b.locator('#qr svg').waitFor();
+    await b.fill('#f-title', 'B 的職稱');
+    await a.locator('[data-h=mobile]').uncheck(); await a.fill('#f-dept', '新部門'); await a.click('#save'); await a.locator('#saveState', { hasText: '已儲存' }).waitFor();
+    await b.click('#save'); await b.click('#useMine'); await b.locator('#saveState', { hasText: '已儲存' }).waitFor();
+    const { data } = await u.sb.from('my_cards').select('fields,hidden').single();
+    assert.deepEqual(data, { fields: { name: 'n', mobile: '0900111222', dept: '新部門', title: 'B 的職稱' }, hidden: ['mobile'] });
+    // 存過檔、沒有新修改的分頁，要自動跟上別處的內容
+    await a.waitForFunction(() => document.getElementById('f-title').value === 'B 的職稱');
+  } finally { await u.drop(); }
+});
+test('視窗開著時別處換連結，關掉後要補上新連結', async () => {
+  const u = await newUser(); const { data: c } = await save(u, { name: 'n' });
+  try {
+    const p = await open(u, 375); await p.goto(web.base); await p.locator('#qr svg').waitFor(); await p.click('#rotate');
+    const { data: slug } = await u.sb.rpc('rotate_card_slug', { p_card: c.id });
+    await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.click('#dlgRotate [data-close]');
+    await p.waitForFunction(s => document.getElementById('open').href.endsWith(s), slug);
+  } finally { await u.drop(); }
+});
+test('較舊的同步回應晚到時不採用', async () => {
+  const u = await newUser(); const { data: c } = await save(u, { name: 'n' });
+  try {
+    const p = await open(u, 375); await p.goto(web.base); await p.locator('#qr svg').waitFor(); let n = 0;
+    await p.route('**/rest/v1/my_cards*', async r => { const first = !n++; const res = await r.fetch(); if (first) await new Promise(f => setTimeout(f, 800)); await r.fulfill({ response: res }); });
+    const ping = () => p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await ping(); await p.waitForTimeout(300); const { data: slug } = await u.sb.rpc('rotate_card_slug', { p_card: c.id }); await ping();
+    await p.waitForFunction(s => document.getElementById('open').href.endsWith(s), slug); await p.waitForTimeout(900);
+    assert.ok((await p.locator('#open').getAttribute('href')).endsWith(slug));
+  } finally { await u.drop(); }
+});
