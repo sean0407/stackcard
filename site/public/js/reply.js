@@ -9,12 +9,13 @@ const uuid = () => { // 舊手機沒有 crypto.randomUUID
   const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
   return [...b].map((x, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + x.toString(16).padStart(2, '0')).join('');
 };
+const check = s => { if (s !== 'ok') throw new Error(s || 'empty'); };
 async function rpc(fn, body) {
-  if (sb) { const { error } = await sb.rpc(fn, body); if (error) throw error; return; }
+  if (sb) { const { data, error } = await sb.rpc(fn, body); if (error) throw error; return check(data); }
   const c = new AbortController(), timer = setTimeout(() => c.abort(), 15000);
   try {
     const r = await fetch(cfg.url + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: cfg.key, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: c.signal });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || 'http ' + r.status);
+    const d = await r.json().catch(() => null); if (!r.ok) throw new Error(d?.message || 'http ' + r.status); check(d);
   } finally { clearTimeout(timer); }
 }
 const why = e => t({ rate_limited: 'tooMany', no_card: 'linkGone', cannot_exchange: 'cannotExchange', account_changed: 'exAccount', no_own_card: 'exAccount', own_card: 'ownCard' }[e.message] || 'sendFail');
@@ -35,10 +36,12 @@ async function account() {
   if (!has || !cfg.url) return;
   await new Promise((ok, no) => { const s = document.createElement('script'); s.src = '/vendor/supabase.js'; s.onload = ok; s.onerror = no; document.head.append(s); });
   const c = window.supabase.createClient(cfg.url, cfg.key, { auth: { flowType: 'pkce', detectSessionInUrl: false } });
-  const { data } = await c.auth.getSession(); if (!data.session) return;
+  let who; // 先訂閱再讀：讀到一半在別的分頁換帳號，才不會把兩個人的資料配在一起
+  c.auth.onAuthStateChange((_, s) => { const id = s?.user?.id; if (who && id !== who) setTimeout(() => location.reload()); });
+  const { data } = await c.auth.getSession(); if (!data.session) return; who = data.session.user.id;
   const r = await c.from('my_cards').select('slug,fields,hidden').order('created_at').limit(3); if (r.error) throw r.error;
-  sb = c; me = data.session.user.id; mine = r.data;
-  c.auth.onAuthStateChange((_, s) => { if (s?.user?.id !== me) setTimeout(() => location.reload()); }); // 在別的分頁登出或換帳號
+  const now = (await c.auth.getSession()).data.session?.user.id; if (now !== who) return location.reload();
+  sb = c; me = who; mine = r.data;
 }
 const ready = account().catch(e => console.warn(e.message));
 

@@ -3,6 +3,8 @@ drop function if exists public.report_card(text, text, text), public.report_cont
   public.exchange_cards(uuid, text), public.submit_reply(text, jsonb, uuid), public.public_card(text);
 drop table if exists private.reports, public.blocks, public.contacts;
 drop schema if exists private cascade;
+drop policy if exists my_cards_delete on public.my_cards;
+create policy my_cards_delete on public.my_cards for delete to authenticated using (owner = (select auth.uid()));
 alter table public.my_cards drop column if exists suspended;
 create function public.public_card(p_slug text) returns jsonb
 language sql stable security definer set search_path = '' as $$

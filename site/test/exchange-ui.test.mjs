@@ -1,7 +1,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { anon, clearHits, newUser, save } from './helpers.mjs';
+import { anon, clearHits, newUser, save, sql } from './helpers.mjs';
 import { browser, fits, LONG, open } from './page.mjs';
 let web; before(async () => { web = await browser.start(); }); after(() => browser.stop()); beforeEach(clearHits);
 const reply = (slug, fields) => anon.rpc('submit_reply', { p_slug: slug, p_fields: fields, p_key: randomUUID() }).then(r => assert.ifError(r.error));
@@ -54,13 +54,30 @@ test('LINE 內建瀏覽器：去登入時改用外部瀏覽器，並記得原本
   try { const h = await (await fetch(`${web.base}/c/${c.slug}`, { headers: { 'user-agent': 'x Line/14.0' } })).text(); assert.ok(h.includes(`/?next=${c.slug}&amp;openExternalBrowser=1`)); } finally { await u.drop(); }
 });
 for (const w of [320, 375, 1280]) test(`版面：回傳與名片匣 ${w}`, async () => {
-  const u = await newUser(), v = await newUser(); const c = (await save(u, LONG)).data; await save(v, LONG); const S = { ...LONG, bio: undefined }; delete S.bio;
+  const u = await newUser(), v = await newUser(); const c = (await save(u, LONG)).data; await save(v, LONG); const S = Object.fromEntries(['name', 'title', 'company', 'mobile', 'email', 'line'].map(k => [k, LONG[k]]));
   try {
-    for (let i = 0; i < 14; i++) await reply(c.slug, i % 3 ? { name: '訪客' + i, mobile: '0911000' + (100 + i), company: '小公司' } : { ...S, name: S.name + i }); const ids = (await u.sb.from('contacts').select('id').limit(9)).data.map(x => x.id); await u.sb.from('contacts').update({ status: 'kept' }).in('id', ids);
+    for (let i = 0; i < 14; i++) await reply(c.slug, i % 3 ? { name: '訪客' + i, mobile: '0911000' + (100 + i), company: '小公司' } : { ...S, name: S.name + i }); assert.ifError((await v.sb.rpc('exchange_cards', { p_owner: v.id, p_slug: c.slug })).error); const ids = (await u.sb.from('contacts').select('id').eq('status', 'pending').limit(9)).data.map(x => x.id); await u.sb.from('contacts').update({ status: 'kept' }).in('id', ids);
     const end = async (p, sel) => { const e = p.locator(sel); await e.scrollIntoViewIfNeeded(); const b = await e.boundingBox(); assert.ok(b.y >= 0 && b.y + b.height <= p.viewportSize().height + 1, sel + ' 要捲得到'); };
     let p = await open(null, w); await p.goto(`${web.base}/c/${c.slug}`); await fits(p, `t2-card-${w}`); await p.click('#reply'); await fits(p, `t2-reply-${w}`); await end(p, '#dlgReply [data-close]'); await fits(p, `t2-reply-end-${w}`); await p.click('#dlgReply [data-close]'); await p.click('#report'); await fits(p, `t2-report-${w}`); assert.deepEqual(p.errs, []);
     p = await open(v, w); await p.goto(`${web.base}/c/${c.slug}`); await p.click('#reply'); await p.locator('#rMine .card').waitFor(); await end(p, '#exYes'); await fits(p, `t2-exchange-${w}`);
-    p = await open(u, w); await p.goto(web.base + '/#box'); await p.locator('#keptList li').first().waitFor(); await fits(p, `t2-box-${w}`); await p.locator('#keptList .who').last().click(); await fits(p, `t2-contact-${w}`); await end(p, '#dlgContact > [data-close]'); await fits(p, `t2-contact-end-${w}`); await p.click('#cBlock'); await fits(p, `t2-block-${w}`); assert.deepEqual(p.errs, []);
+    p = await open(u, w); await p.goto(web.base + '/#box'); await p.locator('#keptList li').first().waitFor(); await fits(p, `t2-box-${w}`); await p.locator('#keptList .who').first().click(); await fits(p, `t2-contact-${w}`); await end(p, '#dlgContact > [data-close]'); await fits(p, `t2-contact-end-${w}`); await p.click('#cBlock'); await fits(p, `t2-block-${w}`); assert.deepEqual(p.errs, []);
     if (w === 320) { p = await open(u, w, 740, { locale: 'en-US', colorScheme: 'dark' }); await p.goto(web.base + '/#box'); await p.locator('#keptList li').first().waitFor(); await fits(p, 't2-box-en-dark-320'); await p.goto(`${web.base}/c/${c.slug}`); await fits(p, 't2-card-en-dark-320'); }
   } finally { await u.drop(); await v.drop(); }
+});
+
+test('審查：翻過很多頁後，新交換的名片仍會出現', async () => {
+  const u = await newUser();
+  try {
+    sql(`insert into public.contacts (owner,status,fields,created_at) select '${u.id}','kept',jsonb_build_object('name','舊'||i),now()-interval '1 day'-i*interval '1 minute' from generate_series(1,130) i`);
+    const p = await open(u, 375); await p.goto(web.base + '/#box'); await p.click('#more'); await p.locator('#keptList', { hasText: '舊130' }).waitFor(); assert.ok(await p.locator('#more').isHidden());
+    sql(`insert into public.contacts (owner,status,fields) values ('${u.id}','kept','{"name":"剛交換的"}')`); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await p.locator('#keptList', { hasText: '剛交換的' }).waitFor(); assert.ok((await p.textContent('#keptList')).includes('舊129'));
+  } finally { await u.drop(); }
+});
+test('審查：讀取途中在別的分頁換帳號，不會把兩個人的資料配在一起', async () => {
+  const A = await newUser(), B = await newUser(), C = await newUser(); await save(A, { name: '帳號甲' }); await save(B, { name: '帳號乙' }); const c = (await save(C, { name: '對象' })).data;
+  try {
+    const p = await open(A, 375); let n = 0; await p.route('**/rest/v1/my_cards*', async r => { if (!n++) { await p.evaluate(s => { const k = Object.keys(localStorage).find(x => x.endsWith('-auth-token')); localStorage.setItem(k, s); }, JSON.stringify(B.session)); } await r.continue(); });
+    await p.goto(`${web.base}/c/${c.slug}`); await p.waitForTimeout(1200); await p.click('#reply'); await p.locator('#rMine', { hasText: '帳號乙' }).waitFor(); assert.ok(!(await p.textContent('#rMine')).includes('帳號甲'));
+  } finally { await A.drop(); await B.drop(); await C.drop(); }
 });

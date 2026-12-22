@@ -5,6 +5,11 @@ const $ = id => document.getElementById(id), COLS = 'id,status,fields,registered
 export function contactBox({ sb, user, t, lang, toast }) {
   let wait = [], kept = [], blocked = [], more = false, state = 'loading', seq = 0, cur = null, job = null, busy = false;
   const list = (s, from, n) => sb.from('contacts').select(COLS).eq('status', s).order('created_at', { ascending: false }).order('id').range(from, from + n - 1);
+  async function many(n) { // 資料庫一次最多給 1000 筆
+    let data = [];
+    for (let i = 0; i < n; i += 500) { const r = await list('kept', i, Math.min(500, n - i)); if (r.error) return r; data = [...data, ...r.data]; if (r.data.length < 500) break; }
+    return { data };
+  }
   const find = id => [...wait, ...kept].find(c => c.id === id);
   const row = c => `<li><button class="who" data-open="${c.id}"><b>${esc(c.fields.name)}</b><span>${esc([c.fields.title, c.fields.company].filter(Boolean).join(' · ') || c.fields.mobile || c.fields.phone || c.fields.email || c.fields.line || '')}</span></button>`
     + (c.status === 'pending' ? `<div class="row"><button class="btn sm" data-keep="${c.id}">${esc(t('keep'))}</button><button class="btn ghost sm" data-del="${c.id}">${esc(t('del'))}</button></div>` : '') + '</li>';
@@ -13,18 +18,18 @@ export function contactBox({ sb, user, t, lang, toast }) {
     const n = wait.length; $('waitN').textContent = n || ''; $('waitN').hidden = !n;
     $('tabBox').setAttribute('aria-label', n ? t('tabBoxN', { n }) : t('tabBox'));
     $('boxState').hidden = state === 'ok'; $('boxState').textContent = t(state === 'err' ? 'boxFail' : 'loading'); $('boxRetry').hidden = state !== 'err'; $('boxBody').hidden = state !== 'ok';
-    $('waitSec').hidden = !n; $('waitList').innerHTML = wait.map(row).join('');
+    $('waitSec').hidden = !n; $('waitFull').hidden = n < 300; $('waitList').innerHTML = wait.map(row).join('');
     $('keptList').innerHTML = kept.map(row).join(''); $('keptNone').hidden = kept.length > 0; $('more').hidden = !more;
     $('blockSec').hidden = !blocked.length; $('blockSum').textContent = t('blockedN', { n: blocked.length });
     $('blockList').innerHTML = blocked.map(b => `<li><span class="who">${esc(b.label)}</span><button class="btn ghost sm" data-un="${b.id}">${esc(t('unblock'))}</button></li>`).join('');
   }
   async function load() {
     const u = user(), n = ++seq; if (!u) return;
-    const deep = kept.length > PAGE; // 已經往下翻過就不收合
-    const [a, b, c] = await Promise.all([list('pending', 0, 300), deep ? null : list('kept', 0, PAGE), sb.from('blocks').select('id,label').order('created_at', { ascending: false }).limit(200)]);
+    const want = Math.max(PAGE, kept.length); // 已經往下翻過就讀到同樣多，不收合
+    const [a, b, c] = await Promise.all([list('pending', 0, 300), many(want), sb.from('blocks').select('id,label').order('created_at', { ascending: false }).limit(200)]);
     if (n !== seq || user() !== u) return;
-    if (a.error || b?.error || c.error) { if (state !== 'ok') { state = 'err'; draw(); } return; }
-    wait = a.data; if (b) { kept = b.data; more = kept.length === PAGE; } blocked = c.data; state = 'ok'; draw();
+    if (a.error || b.error || c.error) { if (state !== 'ok') { state = 'err'; draw(); } return; }
+    wait = a.data; kept = b.data; more = kept.length === want; blocked = c.data; state = 'ok'; draw();
   }
   async function act(fn, ok) {
     if (busy) return false; busy = true; const u = user();
