@@ -18,4 +18,5 @@
 - 未找到 Sean 名下的網域（Cloudflare 清單為空、Vercel 沒有、專案文件沒有）；不擋開工。
 - 下一步：S0。
 - repo 已改公開（掃過全部歷史，沒有密鑰；測試資料都是虛構的），並開啟密鑰掃描與推送保護。授權條款待 Sean 選。
-- N1 程式在 `neon` 分支完成，GitHub Actions 71 項全過，320／375 截圖逐張看過。審查中。尚未接真的 Neon、Google 與 Cloudflare。
+- N1 程式在 `neon` 分支完成，GitHub Actions 71 項全過，320／375 截圖逐張看過。審查找到的問題已修，補了 6 項回歸測試（修正前 6 項都失敗），現在 77 項全過，已合併到 `main`。審查紀錄在 `site/README.md`。
+- 還沒驗證：真的 Neon、Google 登入、Cloudflare 上線、真手機。都在等 Sean 的步驟（`sean-steps.md`）。
