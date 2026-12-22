@@ -20,7 +20,7 @@ for (const w of [320, 375, 1280]) test(`版面 ${w}`, async () => {
   } finally { await u.drop(); }
 });
 test('第一次使用：帶入帳號資料、儲存、隱藏、換連結、登出', async () => {
-  const u = await newUser({ full_name: '陳測試' });
+  const u = await newUser({ name: '陳測試' });
   try {
     const p = await open(u, 375); await p.goto(web.base); await p.locator('#f-name').waitFor();
     assert.equal(await p.inputValue('#f-name'), '陳測試'); assert.equal(await p.inputValue('#f-email'), u.email); assert.ok(!(await p.locator('[data-h=email]').isChecked()), 'Email 預設不公開'); assert.ok(await p.locator('#acts').isHidden());
@@ -42,8 +42,8 @@ test('存檔失敗時保留輸入，可以再試', async () => {
   const u = await newUser();
   try {
     const p = await open(u, 375); await p.goto(web.base); await p.locator('#f-name').waitFor(); await p.fill('#f-name', '斷線');
-    await p.route('**/rest/v1/**', r => r.abort()); await p.click('#save'); await p.getByText('沒有存成功').waitFor(); assert.equal(await p.inputValue('#f-name'), '斷線');
-    await p.unroute('**/rest/v1/**'); await p.click('#save'); await p.getByText('已儲存').waitFor();
+    await p.route('**/api/**', r => r.abort()); await p.click('#save'); await p.getByText('沒有存成功').waitFor(); assert.equal(await p.inputValue('#f-name'), '斷線');
+    await p.unroute('**/api/**'); await p.click('#save'); await p.getByText('已儲存').waitFor();
     assert.equal((await u.sb.from('my_cards').select('id')).data.length, 1);
   } finally { await u.drop(); }
 });
@@ -126,7 +126,7 @@ test('較舊的同步回應晚到時不採用', async () => {
   const u = await newUser(); const { data: c } = await save(u, { name: 'n' });
   try {
     const p = await open(u, 375); await p.goto(web.base); await p.locator('#qr svg').waitFor(); let n = 0;
-    await p.route('**/rest/v1/my_cards*', async r => { const first = !n++; const res = await r.fetch(); if (first) await new Promise(f => setTimeout(f, 800)); await r.fulfill({ response: res }); });
+    await p.route('**/api/my_card', async r => { const first = !n++; const res = await r.fetch(); if (first) await new Promise(f => setTimeout(f, 800)); await r.fulfill({ response: res }); });
     const ping = () => p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await ping(); await p.waitForTimeout(300); const { data: slug } = await u.sb.rpc('rotate_card_slug', { p_card: c.id }); await ping();
     await p.waitForFunction(s => document.getElementById('open').href.endsWith(s), slug); await p.waitForTimeout(900);

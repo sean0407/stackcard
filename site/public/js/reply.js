@@ -1,24 +1,17 @@
 /* 公開名片頁：回傳自己的名片、和有帳號的人交換、檢舉。名片本體由伺服器畫好，這支檔案慢一點載入也不影響看名片。 */
+import { call } from './api.js';
 import { cardHTML, esc, tr } from './shared.js';
 const $ = id => document.getElementById(id), lang = document.documentElement.lang, t = (k, v) => tr(lang, k, v);
-const { slug, name } = document.body.dataset, cfg = window.STACKCARD || {};
-let key = null, sb = null, me = null, mine = null, sending = false;
+const { slug, name } = document.body.dataset;
+let key = null, me = null, mine = null, sending = false;
 
 const uuid = () => { // 舊手機沒有 crypto.randomUUID
   if (crypto.randomUUID) return crypto.randomUUID();
   const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
   return [...b].map((x, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + x.toString(16).padStart(2, '0')).join('');
 };
-const check = s => { if (s !== 'ok') throw new Error(s || 'empty'); };
-async function rpc(fn, body) {
-  if (sb) { const { data, error } = await sb.rpc(fn, body); if (error) throw error; return check(data); }
-  const c = new AbortController(), timer = setTimeout(() => c.abort(), 15000);
-  try {
-    const r = await fetch(cfg.url + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: cfg.key, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: c.signal });
-    const d = await r.json().catch(() => null); if (!r.ok) throw new Error(d?.message || 'http ' + r.status); check(d);
-  } finally { clearTimeout(timer); }
-}
-const why = e => t({ rate_limited: 'tooMany', no_card: 'linkGone', cannot_exchange: 'cannotExchange', account_changed: 'exAccount', no_own_card: 'exAccount', own_card: 'ownCard' }[e.message] || 'sendFail');
+const rpc = async (fn, body) => { const { data, error } = await call(fn, body, me); if (error) throw error; if (data !== 'ok') throw new Error(data || 'empty'); };
+const why = e => t({ rate_limited: 'tooMany', no_card: 'linkGone', cannot_exchange: 'cannotExchange', account_changed: 'exAccount', signed_out: 'exAccount', no_own_card: 'exAccount', own_card: 'ownCard' }[e.message] || 'sendFail');
 const say = (el, s) => { el.textContent = s; el.hidden = !s; };
 async function send(btn, err, job) {
   if (sending) return; sending = true; btn.disabled = true; say(err, '');
@@ -30,18 +23,11 @@ function done(k) {
   $('rBox').hidden = k !== 'exDone'; $('rMake').hidden = k === 'exDone'; $('rDone').focus();
 }
 
-/* 有登入紀錄才載入登入套件，沒註冊的人不必多下載 */
+/* 有登入過的瀏覽器才問，沒註冊的人不多一次往返。帳號與名片同一次讀回，不會配錯人 */
 async function account() {
-  let has = false; try { has = Object.keys(localStorage).some(k => /^sb-.*-auth-token$/.test(k)); } catch { /* 瀏覽器封鎖儲存：當作沒登入 */ }
-  if (!has || !cfg.url) return;
-  await new Promise((ok, no) => { const s = document.createElement('script'); s.src = '/vendor/supabase.js'; s.onload = ok; s.onerror = no; document.head.append(s); });
-  const c = window.supabase.createClient(cfg.url, cfg.key, { auth: { flowType: 'pkce', detectSessionInUrl: false } });
-  let who; // 先訂閱再讀：讀到一半在別的分頁換帳號，才不會把兩個人的資料配在一起
-  c.auth.onAuthStateChange((_, s) => { const id = s?.user?.id; if (who && id !== who) setTimeout(() => location.reload()); });
-  const { data } = await c.auth.getSession(); if (!data.session) return; who = data.session.user.id;
-  const r = await c.from('my_cards').select('slug,fields,hidden').order('created_at').limit(3); if (r.error) throw r.error;
-  const now = (await c.auth.getSession()).data.session?.user.id; if (now !== who) return location.reload();
-  sb = c; me = who; mine = r.data;
+  if (!('in' in document.body.dataset)) return;
+  const { data, error } = await call('mine'); if (error) throw error;
+  if (data) { me = data.id; mine = data.cards; }
 }
 const ready = account().catch(e => console.warn(e.message));
 

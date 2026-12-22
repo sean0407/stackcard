@@ -1,5 +1,6 @@
 node_modules/
-.vercel/
+.wrangler/
+.pg/
+.dev.vars*
 .env*
-!.env.example
 test/shots/

@@ -1,13 +1,11 @@
 /* 名片匣：待確認、已收下、封鎖名單 */
 import { cardHTML, esc, vcard } from './shared.js';
-const $ = id => document.getElementById(id), COLS = 'id,status,fields,registered,created_at', PAGE = 100;
+const $ = id => document.getElementById(id), PAGE = 100;
 
-export function contactBox({ sb, user, t, lang, toast }) {
+export function contactBox({ api, user, t, lang, toast }) {
   let wait = [], kept = [], blocked = [], more = false, state = 'loading', seq = 0, cur = null, job = null, busy = false;
-  const list = (s, n, last) => { // 接著上一筆往下讀，讀到一半有新名片進來也不會重複或漏掉
-    const q = sb.from('contacts').select(COLS).eq('status', s);
-    return (last ? q.or(`created_at.lt."${last.created_at}",and(created_at.eq."${last.created_at}",id.gt.${last.id})`) : q).order('created_at', { ascending: false }).order('id').limit(n);
-  };
+  // 接著上一筆往下讀，讀到一半有新名片進來也不會重複或漏掉
+  const list = (status, n, last) => api('contacts', { status, n, last: last && { id: last.id, created_at: last.created_at } });
   async function many(n) { // 資料庫一次最多給 1000 筆
     let data = [];
     while (data.length <= n) { const ask = Math.min(500, n + 1 - data.length), r = await list('kept', ask, data.at(-1)); if (r.error) return r; data = [...data, ...r.data]; if (r.data.length < ask) break; }
@@ -29,7 +27,7 @@ export function contactBox({ sb, user, t, lang, toast }) {
   async function load() {
     const u = user(), n = ++seq; if (!u) return;
     const want = Math.max(PAGE, kept.length); // 已經往下翻過就讀到同樣多，不收合
-    const [a, b, c] = await Promise.all([list('pending', 300), many(want), sb.from('blocks').select('id,label').order('created_at', { ascending: false }).limit(200)]);
+    const [a, b, c] = await Promise.all([list('pending', 300), many(want), api('blocks')]);
     if (n !== seq || user() !== u) return;
     if (a.error || b.error || c.error) { if (state !== 'ok') { state = 'err'; draw(); } return; }
     wait = a.data; kept = b.data; more = b.more; blocked = c.data; state = 'ok'; draw();
@@ -37,7 +35,7 @@ export function contactBox({ sb, user, t, lang, toast }) {
   async function act(fn, ok) {
     if (busy) return false; busy = true; const u = user();
     try {
-      const { error } = await fn(); if (user() !== u) return false; if (error) throw error;
+      const { data, error } = await fn(); if (user() !== u) return false; if (error || data === null) throw error || new Error('gone');
       if (ok) toast(ok); return true;
     } catch (e) { console.error(e.message); if (user() === u) toast(e.message === 'rate_limited' ? 'tooMany' : 'actFail'); return false; }
     finally { busy = false; }
@@ -45,7 +43,7 @@ export function contactBox({ sb, user, t, lang, toast }) {
   const drop = id => { wait = wait.filter(c => c.id !== id); kept = kept.filter(c => c.id !== id); draw(); };
   async function keep(id) {
     const c = find(id);
-    if (!c || !await act(() => sb.from('contacts').update({ status: 'kept' }).eq('id', id).select('id').single(), 'kept')) return;
+    if (!c || !await act(() => api('keep', { id }), 'kept')) return;
     drop(id); kept = [{ ...c, status: 'kept' }, ...kept].sort((a, b) => a.created_at < b.created_at ? 1 : -1); draw(); $('dlgContact').close(); load();
   }
   function show(id) {
@@ -63,7 +61,7 @@ export function contactBox({ sb, user, t, lang, toast }) {
   $('box').onclick = e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
     if (d.open) show(d.open); else if (d.keep) keep(d.keep); else if (d.del) ask('del', find(d.del));
-    else if (d.un) act(() => sb.from('blocks').delete().eq('id', d.un), 'unblocked').then(ok => ok && load());
+    else if (d.un) act(() => api('unblock', { id: d.un }), 'unblocked').then(ok => ok && load());
   };
   $('boxRetry').onclick = () => { state = 'loading'; draw(); load(); };
   $('more').onclick = async () => {
@@ -78,13 +76,13 @@ export function contactBox({ sb, user, t, lang, toast }) {
   };
   $('askYes').onclick = async () => {
     const id = cur.id, k = job;
-    if (!await act(() => k === 'del' ? sb.rpc('delete_contact', { p_contact: id }) : sb.rpc('block_contact', { p_contact: id }), k === 'del' ? 'deleted' : 'blocked')) return;
+    if (!await act(() => k === 'del' ? api('delete_contact', { p_contact: id }) : api('block_contact', { p_contact: id }), k === 'del' ? 'deleted' : 'blocked')) return;
     $('dlgAsk').close(); $('dlgContact').close(); drop(id); load();
   };
   $('cReport').onclick = () => $('dlgReport').showModal();
   $('repForm').onsubmit = async e => {
     e.preventDefault(); const f = $('repForm').elements, id = cur.id;
-    if (await act(() => sb.rpc('report_contact', { p_contact: id, p_reason: f.reason.value, p_detail: f.detail.value }), 'reported')) { $('repForm').reset(); $('dlgReport').close(); }
+    if (await act(() => api('report_contact', { p_contact: id, p_reason: f.reason.value, p_detail: f.detail.value }), 'reported')) { $('repForm').reset(); $('dlgReport').close(); }
   };
   return { load, draw, clear };
 }

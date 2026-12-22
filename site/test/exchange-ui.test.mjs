@@ -2,7 +2,7 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { anon, clearHits, newUser, save, sql } from './helpers.mjs';
-import { browser, fits, LONG, open } from './page.mjs';
+import { browser, fits, LONG, open, signIn } from './page.mjs';
 let web; before(async () => { web = await browser.start(); }); after(() => browser.stop()); beforeEach(clearHits);
 const reply = (slug, fields) => anon.rpc('submit_reply', { p_slug: slug, p_fields: fields, p_key: randomUUID() }).then(r => assert.ifError(r.error));
 const count = async (u, s) => (await u.sb.from('contacts').select('id').eq('status', s)).data.length;
@@ -14,9 +14,9 @@ test('AC4 沒註冊的人回傳名片，本人在待確認收下', async () => {
     assert.match(await p.locator('#rForm').textContent(), /王老闆.*用來認識和聯絡你.*不會公開/s);
     await p.click('#rSend'); assert.match(await p.textContent('#rErr'), /姓名/); await p.fill('[name=name]', '訪客小美'); await p.click('#rSend'); assert.match(await p.textContent('#rErr'), /至少填一種/);
     await p.fill('[name=email]', 'abc'); await p.click('#rSend'); assert.match(await p.textContent('#rErr'), /格式/); await p.fill('[name=email]', ''); await p.fill('[name=mobile]', '0922000111');
-    await p.route('**/rpc/submit_reply', async r => { await r.fetch(); await r.abort(); }); await p.click('#rSend'); await p.getByText('沒有送出').waitFor(); assert.equal(await p.inputValue('[name=name]'), '訪客小美');
-    await p.unroute('**/rpc/submit_reply'); await p.dblclick('#rSend'); await p.getByText('已送出').waitFor(); assert.equal(await count(u, 'pending'), 1, '回應遺失後重送仍是一筆');
-    assert.ok(!p.reqs.some(x => x.includes('supabase.js')), '沒註冊的人不下載登入套件');
+    await p.route('**/api/submit_reply', async r => { await r.fetch(); await r.abort(); }); await p.click('#rSend'); await p.getByText('沒有送出').waitFor(); assert.equal(await p.inputValue('[name=name]'), '訪客小美');
+    await p.unroute('**/api/submit_reply'); await p.dblclick('#rSend'); await p.getByText('已送出').waitFor(); assert.equal(await count(u, 'pending'), 1, '回應遺失後重送仍是一筆');
+    assert.ok(!p.reqs.some(x => /\/api\/(me|mine)/.test(x)), '沒註冊的人不多一次往返');
     const a = await open(u, 375); await a.goto(web.base); await a.locator('#waitN', { hasText: '1' }).waitFor(); await a.click('#tabBox');
     await a.getByText('訪客小美').click(); await a.getByText('身分未經確認').waitFor(); await a.click('#cKeep'); await a.locator('#keptList', { hasText: '訪客小美' }).waitFor(); assert.ok(await a.locator('#waitSec').isHidden()); assert.equal(await count(u, 'kept'), 1);
     await a.reload(); await a.locator('#keptList', { hasText: '訪客小美' }).waitFor(); // 重新整理仍停在名片匣
@@ -74,12 +74,21 @@ test('審查：翻過很多頁後，新交換的名片仍會出現', async () =>
     await p.locator('#keptList', { hasText: '剛交換的' }).waitFor(); assert.ok((await p.textContent('#keptList')).includes('舊129')); assert.ok(await p.locator('#more').isVisible());
   } finally { await u.drop(); }
 });
-test('審查：讀取途中在別的分頁換帳號，不會把兩個人的資料配在一起', async () => {
+test('審查：打開後在別的分頁換帳號，不會用新帳號送出舊畫面的交換', async () => {
   const A = await newUser(), B = await newUser(), C = await newUser(); await save(A, { name: '帳號甲' }); await save(B, { name: '帳號乙' }); const c = (await save(C, { name: '對象' })).data;
   try {
-    const p = await open(A, 375); let n = 0; await p.route('**/rest/v1/my_cards*', async r => { if (!n++) { await p.evaluate(s => { const k = Object.keys(localStorage).find(x => x.endsWith('-auth-token')); localStorage.setItem(k, s); }, JSON.stringify(B.session)); } await r.continue(); });
-    await p.goto(`${web.base}/c/${c.slug}`); await p.waitForTimeout(1200); await p.click('#reply'); await p.locator('#rMine', { hasText: '帳號乙' }).waitFor(); assert.ok(!(await p.textContent('#rMine')).includes('帳號甲'));
+    const p = await open(A, 375); await p.goto(`${web.base}/c/${c.slug}`); await p.click('#reply'); await p.locator('#rMine', { hasText: '帳號甲' }).waitFor();
+    await signIn(p.context(), B); await p.click('#exYes'); await p.getByText('請重新整理這一頁').waitFor(); assert.equal(await count(C, 'kept'), 0);
   } finally { await A.drop(); await B.drop(); await C.drop(); }
+});
+test('主站：別的分頁換帳號或登出後，切回來要換成新的人，不留舊資料', async () => {
+  const A = await newUser(), B = await newUser(); await save(A, { name: '帳號甲' }); await save(B, { name: '帳號乙' });
+  try {
+    const p = await open(A, 375); await p.goto(web.base); await p.locator('#qr svg').waitFor(); await signIn(p.context(), B);
+    await p.fill('#f-title', '甲的職稱'); await p.click('#save'); await p.waitForFunction(() => document.getElementById('f-name')?.value === '帳號乙'); // 存檔被拒絕，畫面換成乙
+    assert.deepEqual((await B.sb.from('my_cards').select('fields').single()).data.fields, { name: '帳號乙' });
+    const q = await p.context().newPage(); await q.goto(web.base); await q.locator('#qr svg').waitFor(); await q.click('#logout'); await p.locator('#login').waitFor(); assert.ok(!(await p.locator('body').innerHTML()).includes('帳號乙'));
+  } finally { await A.drop(); await B.drop(); }
 });
 
 test('複審：超過 500 張、同一時間建立的名片，翻頁與重讀都不重複不漏', async () => {

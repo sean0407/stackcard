@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { env, site } from './helpers.mjs';
+import { site } from './helpers.mjs';
 let br, web; export const shots = fileURLToPath(new URL('./shots/', import.meta.url)); mkdirSync(shots, { recursive: true });
 export const browser = { async start() { web = await site(); br = await chromium.launch(); return web; }, async stop() { await br?.close(); web?.close(); } };
-const key = `sb-${new URL(env.url).hostname.split('.')[0]}-auth-token`;
+export const signIn = (cx, u) => cx.addCookies([{ name: '__Host-sc', value: u.token, domain: '127.0.0.1', path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
 export async function open(u, width, height = 740, extra = {}) {
   const cx = await br.newContext({ viewport: { width, height }, locale: 'zh-TW', ...extra });
-  if (u) await cx.addInitScript(([k, s]) => { if (!sessionStorage.seeded) { localStorage.setItem(k, s); sessionStorage.seeded = 1; } }, [key, JSON.stringify(u.session)]);
+  if (u) await signIn(cx, u);
   await cx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
   const p = await cx.newPage(); p.errs = []; p.reqs = []; p.on('request', r => p.reqs.push(r.url()));
   p.on('pageerror', e => p.errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/ERR_FAILED|404/.test(m.text())) p.errs.push(m.text()); });

@@ -11,7 +11,7 @@ create table private.rate_hits (bucket text not null, at timestamptz not null de
 create index rate_hits_idx on private.rate_hits (bucket, at);
 create index rate_hits_at_idx on private.rate_hits (at);
 
--- 呼叫者的網路位址。cf-connecting-ip 由 Supabase 前面的 Cloudflare 寫入，呼叫者改不了；本機沒有才看 x-forwarded-for。
+-- 呼叫者的網路位址。cf-connecting-ip 由 Cloudflare 寫入，網站伺服器只轉交這一個標頭，呼叫者改不了。
 create function private.caller() returns text
 language plpgsql stable set search_path = '' as $$
 declare h jsonb; a text; ip inet;
@@ -100,7 +100,7 @@ create table public.blocks (
 create index blocks_owner_idx on public.blocks (owner, created_at desc);
 create index blocks_peer_idx on public.blocks (peer);
 
--- 檢舉：只有管理者在 Supabase 後台看得到。
+-- 檢舉：只有管理者在資料庫後台看得到。
 create table private.reports (
   id uuid primary key default gen_random_uuid(),
   reporter uuid references auth.users (id) on delete set null,

@@ -1,15 +1,15 @@
 /* 登入、編輯自己的名片、QR code */
 import { FIELDS, WIDE, LANGS, cardHTML, esc, pickLang, tr } from './shared.js';
+import { call } from './api.js';
 import { contactBox } from './contacts.js';
 const $ = id => document.getElementById(id);
 const pref = v => { try { if (v) localStorage.setItem('sc-lang', v); return localStorage.getItem('sc-lang'); } catch { return v || null; } }; // 瀏覽器封鎖儲存時也要能用
 let lang = LANGS.includes(pref()) ? pref() : pickLang(navigator.language);
 const t = (k, v) => tr(lang, k, v);
 let user = null, card = null, dirty = false, busy = false, view = 'loading', stateKey = 'loading', edits = 0, latest = null, rev = 0, base = null, syncNo = 0, syncLater = false; // base：畫面載入時的內容，用來分辨使用者改了哪些
-const COLS = 'id,slug,version,fields,hidden';
-
-const cfg = window.STACKCARD || {};
-const sb = cfg.url && cfg.key && window.supabase ? window.supabase.createClient(cfg.url, cfg.key, { auth: { flowType: 'pkce' } }) : null;
+let whoNo = 0;
+/* 每次都帶上頁面目前的帳號；伺服器說換人了，就重新認人 */
+const api = async (fn, body) => { const u = user, r = await call(fn, body, u?.id); if (user === u && ['account_changed', 'signed_out'].includes(r.error?.message)) setTimeout(who); return r; };
 
 /* 從別人的名片頁過來登入或做名片，做完要回去交換。只收名片碼，不收網址 */
 const SLUG = /^[A-Za-z0-9_-]{16}$/;
@@ -29,13 +29,13 @@ function show(v, key) {
   $('tabs').hidden = !user; $('box').hidden = !inBox; $('nextNote').hidden = !next;
   $('tabCard').setAttribute('aria-current', !inBox); $('tabBox').setAttribute('aria-current', inBox);
   $('state').hidden = inBox || (v !== 'loading' && v !== 'error'); $('state').textContent = t(stateKey);
-  $('retry').hidden = inBox || v !== 'error' || !sb;
+  $('retry').hidden = inBox || v !== 'error';
 }
 function applyLang() {
   document.documentElement.lang = lang; document.title = t('docTitle'); $('lang').value = lang;
   document.querySelectorAll('[data-i]').forEach(e => { e.textContent = t(e.dataset.i); });
   document.querySelectorAll('[data-ia]').forEach(e => e.setAttribute('aria-label', t(e.dataset.ia)));
-  $('state').textContent = t(stateKey); box?.draw();
+  $('state').textContent = t(stateKey); box.draw();
   $('sample').innerHTML = cardHTML({ name: t('sampleName'), title: t('sampleTitle'), company: t('sampleCompany'), mobile: '0900-000-000', email: 'hello@example.com' }, lang);
   if (view === 'edit') { document.querySelectorAll('[data-h]').forEach(e => e.setAttribute('aria-label', t('showAria', { f: t(e.dataset.h) }))); drawOut(); saveState(dirty ? 'unsaved' : ''); }
 }
@@ -79,9 +79,9 @@ function drawOut() {
 
 const drawFull = () => { $('fullQr').innerHTML = qrSvg(link()); $('fullName').textContent = card.fields.name; };
 function adopt(row) { card = row; base = row; dirty = false; edits = 0; drawForm(row.fields, row.hidden); drawOut(); saveState(''); }
-const fetchCard = () => sb.from('my_cards').select(COLS).order('created_at').limit(1);
+const fetchCard = () => api('my_card');
 
-const box = sb && contactBox({ sb, user: () => user, t, lang: () => lang, toast });
+const box = contactBox({ api, user: () => user, t, lang: () => lang, toast });
 
 /* ---- 資料 ---- */
 async function load() {
@@ -89,13 +89,12 @@ async function load() {
   const { data, error } = await fetchCard();
   if (user !== u) return; // 讀取途中換人或登出
   if (error) return show('error', 'loadFail');
-  if (data[0] && next) return goNext();
+  if (data && next) return goNext();
   show('edit');
-  if (data[0]) return adopt(data[0]);
+  if (data) return adopt(data);
   card = null; dirty = true; edits = 0;
   // 第一次使用：先帶入 Google 帳號的姓名與 Email。Email 可能是私人信箱，預設不公開，由使用者自己勾
-  const m = u.user_metadata || {};
-  drawForm({ name: m.full_name || m.name || '', email: u.email || '' }, u.email ? ['email'] : []); base = read(); drawOut(); saveState('');
+  drawForm({ name: u.name || '', email: u.email || '' }, u.email ? ['email'] : []); base = read(); drawOut(); saveState('');
 }
 async function save(e) {
   e?.preventDefault(); if (busy) return;
@@ -103,7 +102,7 @@ async function save(e) {
   if (!body.fields.name) { saveState('nameNeed', true); $('f-name').focus(); return; }
   setBusy(true); rev++; saveState('saving');
   try {
-    const { data, error } = await sb.rpc('save_card', { p_owner: u.id, p_card: card?.id ?? null, p_version: card?.version ?? null, p_fields: body.fields, p_hidden: body.hidden }).single();
+    const { data, error } = await api('save_card', { p_owner: u.id, p_card: card?.id ?? null, p_version: card?.version ?? null, p_fields: body.fields, p_hidden: body.hidden });
     if (user !== u) return;
     if (error?.message === 'card_conflict') return await conflict(u);
     if (error?.message === 'account_changed') return saveState('accountChanged', true);
@@ -117,7 +116,7 @@ async function conflict(u) {
   const { data, error } = await fetchCard();
   if (user !== u) return;
   if (error) throw error;
-  latest = data[0] || null; saveState('unsaved');
+  latest = data; saveState('unsaved');
   if (!latest) { card = null; drawOut(); return saveState('saveFail', true); } // 名片已在別處刪除：再按一次就會重新建立
   $('latest').innerHTML = cardHTML(Object.fromEntries(Object.entries(latest.fields).filter(([k]) => !latest.hidden.includes(k))), lang);
   $('dlgConflict').showModal();
@@ -136,15 +135,15 @@ function merge(row) {
 
 /* 別的分頁存檔或換連結後，這裡也要跟上，才不會拿失效的 QR code 給人掃 */
 const chan = window.BroadcastChannel ? new BroadcastChannel('stackcard') : null;
-const tell = () => chan?.postMessage('card');
+const tell = (what = 'card') => chan?.postMessage(what);
 async function sync() {
   if (!user || view !== 'edit') return;
   if (busy || document.querySelector('dialog[open]:not(#dlgFull)')) { syncLater = true; return; } // 忙完或關掉視窗再補
   const u = user, r = rev, n = ++syncNo, { data, error } = await fetchCard();
   if (n !== syncNo || user !== u) return; // 只採用最後一次的回應
   if (busy || rev !== r) { syncLater = true; resync(); return; }
-  if (error || !data[0]) return;
-  const row = data[0];
+  if (error || !data) return;
+  const row = data;
   if ((!dirty || !edits) && row.version !== card?.version) return adopt(row);
   if (card && card.id === row.id && card.slug !== row.slug) { card.slug = row.slug; drawOut(); }
 }
@@ -153,17 +152,24 @@ async function rotate() {
   if (busy) return; const u = user;
   setBusy(true); rev++; $('rotErr').hidden = true;
   try {
-    const { data, error } = await sb.rpc('rotate_card_slug', { p_card: card.id });
+    const { data, error } = await api('rotate_card_slug', { p_card: card.id });
     if (error || !data) throw error || new Error('no card');
     if (user !== u) return;
     card.slug = data; drawOut(); $('dlgRotate').close(); toast('rotated'); tell();
   } catch (err) { console.error(err.message); $('rotErr').textContent = t('rotateFail'); $('rotErr').hidden = false; }
   finally { setBusy(false); }
 }
-function session(s) {
-  const id = s?.user?.id;
-  if (id && id === user?.id) return; // 換新權杖或切回分頁時不要重畫，避免清掉輸入
-  user = s?.user || null; card = null; base = null; syncLater = false; latest = null; dirty = false; edits = 0; rev++;
+/* 問伺服器現在是誰登入。連不上時不當成登出，免得清掉輸入 */
+async function who() {
+  const n = ++whoNo, { data, error } = await call('me');
+  if (n !== whoNo) return false;
+  if (error) { if (!user) show('error', 'offline'); return false; }
+  session(data); return true;
+}
+function session(u) {
+  if (u && u.id === user?.id) return; // 切回分頁時不要重畫，避免清掉輸入
+  if (!u && !user && view === 'home') return;
+  user = u; card = null; base = null; syncLater = false; latest = null; dirty = false; edits = 0; rev++;
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   // 共用電腦：上一位使用者的資料不能留在頁面裡
   for (const i of ['fields', 'preview', 'qr', 'fullQr', 'fullName', 'copyUrl', 'latest', 'saveState', 'qrNote', 'rotErr']) $(i).textContent = '';
@@ -175,25 +181,23 @@ function session(s) {
 $('lang').onchange = () => { lang = $('lang').value; pref(lang); applyLang(); };
 $('form').onsubmit = save;
 $('fields').addEventListener('input', () => { edits++; dirty = true; saveState('unsaved'); drawPreview(); $('qrNote').textContent = t(card ? 'qrStale' : 'qrNeed'); });
-$('login').onclick = async () => {
+$('login').onclick = () => {
   // Google 不允許在 App 內建的瀏覽器登入：LINE 可以要求改用外部瀏覽器，其他 App 只能請使用者自己開
   const ua = navigator.userAgent;
   if (/ Line\//.test(ua) && !location.search.includes('openExternalBrowser')) { location.href = '/?openExternalBrowser=1' + (next ? '&next=' + next : ''); return; }
   if (/ Line\/|FBAN|FBAV|Instagram/.test(ua)) return loginFail('inApp');
-  $('login').disabled = true; $('loginErr').hidden = true;
-  const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + '/' } });
-  if (error) loginFail();
+  $('login').disabled = true; $('loginErr').hidden = true; location.href = '/auth/login';
 };
 function loginFail(k = 'loginFail') { $('login').disabled = false; $('loginErr').textContent = t(k); $('loginErr').hidden = false; }
 addEventListener('pageshow', () => { $('login').disabled = false; });
-$('logout').onclick = async () => { if (dirty && edits && !confirm(t('leave'))) return; edits = 0; await sb.auth.signOut({ scope: 'local' }); session(null); };
-$('retry').onclick = load;
+$('logout').onclick = async () => { if (dirty && edits && !confirm(t('leave'))) return; const { error } = await call('logout'); if (error) return toast('logoutFail'); whoNo++; edits = 0; session(null); tell('auth'); };
+$('retry').onclick = () => { if (user) return load(); show('loading', 'loading'); who(); };
 $('full').onclick = () => { drawFull(); $('dlgFull').showModal(); };
 $('useNew').onclick = () => { $('dlgConflict').close(); adopt(latest); };
 $('useMine').onclick = () => { const m = merge(latest); card = latest; base = latest; drawForm(m.fields, m.hidden); drawOut(); $('dlgConflict').close(); save(); };
 document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () => setTimeout(resync)));
-if (chan) chan.onmessage = sync;
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { sync(); box?.load(); } });
+if (chan) chan.onmessage = e => e.data === 'auth' ? who() : sync();
+document.addEventListener('visibilitychange', async () => { if (document.hidden) return; const u = user; if (await who() && u && user === u) { sync(); box.load(); } });
 $('tabCard').onclick = () => setTab('card'); $('tabBox').onclick = () => setTab('box');
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText(link()); toast('copied'); } catch { $('copyUrl').textContent = link(); $('dlgCopy').showModal(); } };
 $('share').onclick = () => navigator.share({ title: t('cardDoc', { n: card.fields.name }), url: link() }).catch(() => {});
@@ -203,11 +207,9 @@ document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.clo
 addEventListener('beforeunload', e => { if (user && edits && dirty) e.preventDefault(); });
 
 applyLang();
-if (!sb) show('error', 'configFail');
-else {
-  const bad = /[?&#]error(_code|_description)?=/.test(location.search + location.hash);
-  sb.auth.onAuthStateChange((ev, s) => {
-    // 回呼裡不能直接再呼叫 supabase，延後一拍
-    setTimeout(() => { session(s); if (bad && ev === 'INITIAL_SESSION' && !s) { loginFail(); history.replaceState(null, '', '/'); } });
-  });
+const bad = /[?&]error=/.test(location.search);
+if (await who()) {
+  if (bad && !user) loginFail();
+  if (user) tell('auth'); // 剛登入：其他分頁可能還停在上一個帳號
 }
+if (bad) history.replaceState(null, '', '/' + location.hash);
