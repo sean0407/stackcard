@@ -4,21 +4,30 @@
 
 | 位置 | 內容 |
 |---|---|
-| `public/` | 靜態網站：登入、編輯名片、QR code。`js/shared.js` 由瀏覽器與伺服器共用 |
-| `api/card.js` | 公開名片頁 `/c/<連結碼>` 與聯絡人檔 `/c/<連結碼>.vcf` |
-| `api/config.js` | 把公開設定交給前端 |
-| `supabase/migrations/` | 資料表與權限規則 |
-| `scripts/dev.mjs` | 本機伺服器，照 `vercel.json` 的規則跑 |
+| `public/` | 靜態網站：登入、編輯名片、QR code、名片匣。`js/shared.js` 由瀏覽器與伺服器共用 |
+| `src/worker.js` | Cloudflare Worker 入口，只負責接上 Neon |
+| `src/app.js` | 網址分派、`/api/*`、安全標頭 |
+| `src/api.js` | 瀏覽器能叫用的資料庫動作清單 |
+| `src/auth.js` | Google 登入與登入狀態 |
+| `src/card.js` | 公開名片頁 `/c/<連結碼>` 與聯絡人檔 `.vcf` |
+| `db/` | 資料表與權限規則，`db/rollback/` 是對應的回滾 |
+| `scripts/dev.mjs` | 本機伺服器，跑同一份 `src/app.js`，Google 用假的替代 |
 
-## 本機執行
+## 測試與本機執行
 
-需要 Docker（colima）。在 `site/` 執行：
+測試一律在 GitHub Actions 跑（`.github/workflows/test.yml`），每次 push 都會跑，截圖在該次執行的 `shots` 附件。看過截圖才算檢查完。
 
-1. `npm install`
-2. `supabase start -x studio,imgproxy,logflare,vector,edge-runtime,realtime,storage-api,postgres-meta,supavisor`
-3. `npm test`（資料權限與真瀏覽器版面檢查，截圖在 `test/shots/`），或 `npm run dev` 開 http://127.0.0.1:3000
+本機要看畫面時（需要 PostgreSQL 17 的 `initdb`、`pg_ctl`、`psql`）：在 `site/` 執行 `npm install`，再執行 `npm run dev` 開 http://127.0.0.1:3000。資料庫會自動建在 `site/.pg`，不用 Docker。
 
-本機沒有接 Google 登入；測試用後台建立的測試帳號直接帶入登入狀態。
+## 技術決定（Neon 加 Cloudflare，2026-12-23）
+
+- 網站用 `web` 身分連資料庫，這個身分自己讀不到任何資料表。每次請求一筆交易三句：`app.begin()` 認人、換成 `anon` 或 `authenticated`、做事。
+- 登入碼是 256 位元亂數，放 `__Host-sc` cookie（HttpOnly、Secure、SameSite=Lax、60 天），資料庫只存雜湊。重新登入會讓同一個瀏覽器原本的登入碼失效。
+- Google 登入自己寫（PKCE、state、nonce），不用套件。權杖由伺服器直接向 Google 以 https 換來，依 OpenID Connect Core 3.1.3.7 不另驗簽章，但檢查發行者、對象、時效與 nonce。用 Google 的固定編號認人，不用 Email。
+- `/api/*` 只收 POST、JSON、同網域來源。頁面每次帶上自己以為的帳號（`X-As`），和 cookie 不同就拒絕。
+- 前端只拿得到資料庫自己定義的錯誤代號，其他錯誤只回 `server`。
+- Worker 不記錄每次請求的網址，因為名片連結等於鑰匙。
+- 沒有登入 cookie 的人打開名片頁，不會多一次帳號查詢。
 
 ## 技術決定（T1）
 
@@ -32,9 +41,6 @@
 - 換連結不算內容修改，不會增加版本；其他分頁用 BroadcastChannel 與切回分頁時重讀來同步。
 - 第一次使用會帶入 Google 帳號的 Email，但預設不公開。
 - 登出或在別的分頁換帳號時，立即清空頁面，沒儲存的輸入也會清掉（共用電腦的隱私優先）。
-- `scripts/dev.mjs` 用 Vercel 同款的 `path-to-regexp` 讀 `vercel.json` 的 rewrites；真正的 Vercel 行為仍要在測試站確認。
-- 本機 Supabase 用 5532x 連接埠，避免和其他專案相撞。
-- 正式環境要關閉 Email 密碼註冊，只開啟規格內的登入方式。
 
 ## 交換名片（T2）的做法
 
@@ -45,14 +51,13 @@
 - 刪除過的人再來交換，會先進待確認，不會直接回到名片匣。
 - 網路位址加鹽雜湊後才存，舊紀錄在有新紀錄時順便清掉。
 - 封鎖會比對帳號、Email、電話後 9 碼、LINE ID（有手機就不擋市話，避免誤傷同公司總機）；對方刪帳號重來仍有效；被封鎖的人回傳時不會知道。
-- 檢舉存在 `private.reports`，網站讀不到。管理者在 Supabase 後台看；要停用名片就把 `my_cards.suspended` 改成 `true`，本人不能刪掉重建。
-- 有登入紀錄的人才載入登入套件，沒註冊的人打開名片頁不受影響。
+- 檢舉存在 `private.reports`，網站讀不到。管理者在 Neon 後台看；要停用名片就把 `my_cards.suspended` 改成 `true`，本人不能刪掉重建。
 
 ## 測試站上線檢查
 
-1. Supabase：新加坡區、套用 migration、關閉 Email 密碼註冊與匿名登入、開啟 Google、網址白名單只放測試站網址。
-2. Vercel：根目錄 `site/`、設定 `SUPABASE_URL` 與 `SUPABASE_PUBLISHABLE_KEY`，不放 secret key。
-3. 線上確認：`/`、`/config.js`、`/c/<碼>`、`/c/<碼>/`、`/c/<碼>.vcf`、`/c/<碼>.vcf?openExternalBrowser=1`、亂打的連結、安全標頭、`/auth/v1/signup` 被拒。
+1. Neon：免費方案、新加坡區。用管理連線執行 `DATABASE_ADMIN_URL=… node scripts/migrate.mjs`，再替 `web` 身分設密碼。
+2. Cloudflare：`npx wrangler deploy`，設定 `DATABASE_URL`（用 `web` 身分）、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` 三個密鑰。Google 後台的重新導向網址填 `<網站網址>/auth/callback`。
+3. 線上確認：`/`、`/c/<碼>`、`/c/<碼>/`、`/c/<碼>.vcf`、`/c/<碼>.vcf?openExternalBrowser=1`、亂打的連結、安全標頭、`/src/app.js` 打不開。
 4. 真機：iPhone 與 Android 各掃一次並存進通訊錄；LINE 內打開再存一次；Google 登入、取消登入、登出。
 5. 用手機 4G 量 AC20（含冷啟動）。
 

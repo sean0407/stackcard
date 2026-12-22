@@ -93,3 +93,4 @@ summary{cursor:pointer;min-height:44px;padding:10px 0;color:var(--mute)}
   .list li:has(.row){flex-wrap:wrap}.list li:has(.row) .who{flex-basis:100%}
   .card{padding:22px 18px}.card .ln{grid-template-columns:5.5em 1fr;gap:8px}
 }
+@media (max-width:350px){.top{padding-inline:12px;gap:6px}.logo{font-size:15px}.logo img{width:24px;height:24px}.top select,.top .btn{padding:4px 6px}}
