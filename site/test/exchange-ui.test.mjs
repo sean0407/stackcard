@@ -90,6 +90,36 @@ test('主站：別的分頁換帳號或登出後，切回來要換成新的人�
     const q = await p.context().newPage(); await q.goto(web.base); await q.locator('#qr svg').waitFor(); await q.click('#logout'); await p.locator('#login').waitFor(); assert.ok(!(await p.locator('body').innerHTML()).includes('帳號乙'));
   } finally { await A.drop(); await B.drop(); }
 });
+test('審查：名片頁在別的分頁登出或換人後，前一個人的名片立刻消失', async () => {
+  const A = await newUser(), B = await newUser(), C = await newUser(); await save(A, { name: '帳號甲', mobile: '0911222333' }, ['mobile']); await save(B, { name: '帳號乙' }); const c = (await save(C, { name: '對象' })).data;
+  try {
+    const p = await open(A, 375); const seen = []; p.on('response', async r => { if (r.url().endsWith('/api/mine')) seen.push(await r.text()); });
+    await p.goto(`${web.base}/c/${c.slug}`); await p.click('#reply'); await p.locator('#rMine', { hasText: '帳號甲' }).waitFor(); assert.ok(seen.length && !seen.join().includes('0911222333'), '不公開的欄位不送到名片頁');
+    await signIn(p.context(), B); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForFunction(() => !document.body.innerHTML.includes('帳號甲'));
+    await p.click('#reply'); await p.locator('#rMine', { hasText: '帳號乙' }).waitFor();
+    const q = await p.context().newPage(); await q.goto(web.base); await q.locator('#qr svg').waitFor(); await q.click('#logout'); await q.locator('#login').waitFor();
+    await p.waitForFunction(() => !document.body.innerHTML.includes('帳號乙')); await p.click('#reply'); await p.locator('#rForm').waitFor();
+  } finally { await A.drop(); await B.drop(); await C.drop(); }
+});
+test('審查：別處登出或換人後，就算連不上伺服器也不留私人資料；單純斷線不清掉輸入', async () => {
+  const A = await newUser(), B = await newUser(); const a = (await save(A, { name: '帳號甲' })).data; await save(B, { name: '帳號乙' });
+  const gone = p => p.waitForFunction(() => !document.body.innerHTML.includes('帳號甲') && !document.getElementById('retry').hidden && getComputedStyle(document.body).visibility === 'visible');
+  try {
+    let p = await open(A, 375); await p.goto(web.base); await p.locator('#qr svg').waitFor(); await p.fill('#f-title', '打到一半');
+    await p.route('**/api/me', r => r.abort()); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(300); assert.equal(await p.inputValue('#f-title'), '打到一半');
+    const q = await p.context().newPage(); await q.goto(web.base); await q.locator('#qr svg').waitFor(); assert.equal(await p.inputValue('#f-title'), '打到一半', '同一個人在別的分頁打開不影響');
+    await signIn(p.context(), B); await p.click('#save'); await gone(p);
+    p = await open(A, 375); await p.goto(web.base); await p.locator('#qr svg').waitFor(); await p.route('**/api/me', r => r.abort());
+    const o = await p.context().newPage(); await o.goto(web.base); await o.locator('#qr svg').waitFor(); await o.click('#logout'); await gone(p); assert.ok(a.id);
+  } finally { await A.drop(); await B.drop(); }
+});
+test('審查：畫面還是甲、瀏覽器已換成乙時按登出，不會把乙登出', async () => {
+  const A = await newUser(), B = await newUser(); await save(A, { name: '帳號甲' }); await save(B, { name: '帳號乙' });
+  try {
+    const p = await open(A, 375); await p.goto(web.base); await p.locator('#qr svg').waitFor(); await signIn(p.context(), B); await p.click('#logout');
+    await p.waitForFunction(() => document.getElementById('f-name')?.value === '帳號乙'); assert.equal(sql(`select count(*) from auth.sessions where user_id = '${B.id}'`), '1');
+  } finally { await A.drop(); await B.drop(); }
+});
 
 test('複審：超過 500 張、同一時間建立的名片，翻頁與重讀都不重複不漏', async () => {
   const u = await newUser();

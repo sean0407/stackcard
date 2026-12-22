@@ -75,3 +75,19 @@ test('資料庫連不上：名片頁給說明，API 不洩漏原因', async () =
   const a = await handle(new Request('https://x.test/c/AAAAAAAAAAAAAAAA'), { run }), b = await handle(new Request('https://x.test/api/me', { method: 'POST', headers: { origin: 'https://x.test', 'content-type': 'application/json' }, body: '{}' }), { run });
   assert.equal(a.status, 503); assert.equal(b.status, 500); for (const r of [a, b]) assert.ok(!(await r.text()).includes('secret'));
 });
+test('審查：兩個分頁同時登入，舊的回應不會打斷新的登入；登入後記得要回去的名片', async () => {
+  fake.who = { sub: 'g-' + randomUUID(), email: 'x@example.test', name: 'x', email_verified: true };
+  const a = await get('/auth/login'), b = await get('/auth/login?next=AAAAAAAAAAAAAAAA'), flow = '__Host-oauth=' + jar(b)['__Host-oauth'];
+  const old = await get((await get(a.headers.get('location'))).headers.get('location'), flow); assert.equal(old.headers.get('location'), '/?error=login'); assert.deepEqual(old.headers.getSetCookie(), []);
+  assert.equal((await get((await get(b.headers.get('location'))).headers.get('location'), flow)).headers.get('location'), '/?next=AAAAAAAAAAAAAAAA');
+  const c = await get('/auth/login?next=' + encodeURIComponent('//evil.example')); assert.equal((await get((await get(c.headers.get('location'))).headers.get('location'), '__Host-oauth=' + jar(c)['__Host-oauth'])).headers.get('location'), '/');
+});
+test('審查：沒有標明長度的大內容，讀到上限就停', async () => {
+  const { handle } = await import('../src/app.js'); let sent = 0; const chunk = new TextEncoder().encode('名'.repeat(3000));
+  const body = new ReadableStream({ pull(c) { if (++sent > 100) c.close(); else c.enqueue(chunk); } });
+  const r = await handle(new Request('https://x.test/api/me', { method: 'POST', duplex: 'half', body, headers: { origin: 'https://x.test', 'content-type': 'application/json' } }), { run: async () => assert.fail('不該碰資料庫') });
+  assert.equal(r.status, 413); assert.ok(sent < 10, '送了 ' + sent);
+});
+test('審查：資料庫變更用和 Neon 一樣、不是超級使用者的管理身分套用', () => {
+  assert.equal(sql('select rolsuper from pg_roles where rolname = current_user'), 'f');
+});
