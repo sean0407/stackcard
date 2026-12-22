@@ -9,9 +9,10 @@ let bad = 0; const ok = (name, pass, more = '') => { console.log(pass ? '通過'
 const get = (p, o) => fetch(base + p, { redirect: 'manual', ...o });
 const rpc = (fn, body = {}) => fetch(`${base}/api/${fn}`, { method: 'POST', headers: { origin: base, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async r => { const d = await r.json().catch(() => null); return { s: r.status, b: d?.data, e: d?.error }; });
 
-const page = await get('/c/' + slug), html = await page.text(), vcf = await get(`/c/${slug}.vcf?openExternalBrowser=1`), card = await vcf.text(), raw = JSON.stringify((await rpc('public_card', { p_slug: slug })).b);
+const page = await get('/c/' + slug), html = await page.text(), vcf = await get(`/c/${slug}.vcf?openExternalBrowser=1`), card = await vcf.text(), pub = await rpc('public_card', { p_slug: slug }), raw = JSON.stringify(pub.b ?? null);
 ok('名片頁打得開', page.status === 200); ok('AC3 聯絡人檔格式', vcf.status === 200 && /^text\/vcard/.test(vcf.headers.get('content-type')) && card.startsWith('BEGIN:VCARD\r\nVERSION:3.0\r\nFN:'));
-if (secrets.length) ok('AC12 不公開的內容沒有外露', secrets.every(s => ![html, card, raw].some(x => x.includes(s)))); else console.log('略過 AC12：沒有給不公開欄位的內容');
+ok('公開資料讀得到', pub.s === 200 && typeof pub.b?.name === 'string');
+if (secrets.length) ok('AC12 不公開的內容沒有外露', page.status === 200 && vcf.status === 200 && !!pub.b?.name && secrets.every(s => ![html, card, raw].some(x => x.includes(s)))); else console.log('略過 AC12：沒有給不公開欄位的內容');
 ok('AC14 不給搜尋引擎收錄、不留快取', /noindex/.test(page.headers.get('x-robots-tag')) && /no-store/.test(page.headers.get('cache-control')));
 ok('安全標頭', ['content-security-policy', 'x-content-type-options', 'referrer-policy'].every(h => page.headers.get(h)));
 ok('亂打的連結是 404', (await get('/c/AAAAAAAAAAAAAAAA')).status === 404);

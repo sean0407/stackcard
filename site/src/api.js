@@ -4,8 +4,8 @@ const HIDDEN = n => `array(select jsonb_array_elements_text($${n}::jsonb))`;
 export const OPS = {
   me: [`select app.me() as r`, () => []],
   my_card: [`select (select to_jsonb(c) from (select ${CARD} from public.my_cards order by created_at limit 1) c) as r`, () => []],
-  // 帳號與名片在同一次讀出，不會把兩個人的資料配在一起
-  mine: [`select case when auth.uid() is null then null else jsonb_build_object('id', auth.uid(), 'cards', coalesce((select jsonb_agg(to_jsonb(c)) from (select slug, fields, hidden from public.my_cards order by created_at limit 3) c), '[]')) end as r`, () => []],
+  // 帳號與名片在同一次讀出，不會把兩個人的資料配在一起。給公開名片頁用，不公開的欄位不送出去
+  mine: [`select case when auth.uid() is null then null else jsonb_build_object('id', auth.uid(), 'cards', coalesce((select jsonb_agg(to_jsonb(c)) from (select slug, fields - hidden as fields from public.my_cards order by created_at limit 3) c), '[]')) end as r`, () => []],
   save_card: [`select to_jsonb(c) as r from public.save_card($1::uuid, $2::uuid, $3::integer, $4::jsonb, ${HIDDEN(5)}) c`, b => [b.p_owner, b.p_card, b.p_version, J(b.p_fields), J(b.p_hidden ?? [])]],
   rotate_card_slug: [`select public.rotate_card_slug($1::uuid) as r`, b => [b.p_card]],
   contacts: [`select coalesce(jsonb_agg(to_jsonb(c)), '[]') as r from (select id, status, fields, registered, created_at from public.contacts

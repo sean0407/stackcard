@@ -60,9 +60,14 @@ begin
   return t;
 end $$;
 
-create function app.sign_out(p_token text) returns void language sql volatile security definer set search_path = '' as $$
-  delete from auth.sessions where token_hash = app.hash(p_token)
-$$;
+-- p_expect 同上：畫面還停在甲、瀏覽器已經換成乙時，按登出不能把乙登出
+create function app.sign_out(p_token text, p_expect uuid) returns void language plpgsql volatile security definer set search_path = '' as $$
+begin
+  if exists (select 1 from auth.sessions s where s.token_hash = app.hash(p_token) and s.expires_at > now() and s.user_id <> p_expect) then
+    raise exception 'account_changed' using errcode = 'P0001';
+  end if;
+  delete from auth.sessions s where s.token_hash = app.hash(p_token);
+end $$;
 
 create function app.me() returns jsonb language sql stable security definer set search_path = '' as $$
   select jsonb_build_object('id', u.id, 'email', u.email, 'name', u.name) from auth.users u where u.id = auth.uid()
@@ -72,5 +77,5 @@ revoke all on all functions in schema app, auth from public;
 grant usage on schema app to web, anon, authenticated;
 grant usage on schema auth to web, anon, authenticated;
 grant execute on function auth.uid() to web, anon, authenticated;
-grant execute on function app.begin(text, text, uuid), app.sign_in(text, text, text, text), app.sign_out(text) to web;
+grant execute on function app.begin(text, text, uuid), app.sign_in(text, text, text, text), app.sign_out(text, uuid) to web;
 grant execute on function app.me() to anon, authenticated;

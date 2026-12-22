@@ -1,4 +1,5 @@
-/* 依序套用 db/*.sql，每支一筆交易，套過的不再套。用法：DATABASE_ADMIN_URL=… node scripts/migrate.mjs */
+/* 依序套用 db/*.sql，每支一筆交易，套過的不再套。用法：DATABASE_ADMIN_URL=… node scripts/migrate.mjs
+   Neon 要用直連網址，不能用帶 -pooler 的，否則鎖和交易可能落在不同連線。 */
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
@@ -18,5 +19,6 @@ export async function migrate(url, log = () => {}) {
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!process.env.DATABASE_ADMIN_URL) { console.error('缺少 DATABASE_ADMIN_URL'); process.exit(2); }
+  if (/-pooler\./.test(process.env.DATABASE_ADMIN_URL)) { console.error('請改用 Neon 的直連網址（不帶 -pooler）'); process.exit(2); }
   await migrate(process.env.DATABASE_ADMIN_URL, console.log);
 }

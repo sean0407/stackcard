@@ -9,7 +9,7 @@ const t = (k, v) => tr(lang, k, v);
 let user = null, card = null, dirty = false, busy = false, view = 'loading', stateKey = 'loading', edits = 0, latest = null, rev = 0, base = null, syncNo = 0, syncLater = false; // base：畫面載入時的內容，用來分辨使用者改了哪些
 let whoNo = 0;
 /* 每次都帶上頁面目前的帳號；伺服器說換人了，就重新認人 */
-const api = async (fn, body) => { const u = user, r = await call(fn, body, u?.id); if (user === u && ['account_changed', 'signed_out'].includes(r.error?.message)) setTimeout(who); return r; };
+const api = async (fn, body) => { const u = user, r = await call(fn, body, u?.id); if (user === u && ['account_changed', 'signed_out'].includes(r.error?.message)) setTimeout(recheck); return r; };
 
 /* 從別人的名片頁過來登入或做名片，做完要回去交換。只收名片碼，不收網址 */
 const SLUG = /^[A-Za-z0-9_-]{16}$/;
@@ -160,13 +160,18 @@ async function rotate() {
   finally { setBusy(false); }
 }
 /* 問伺服器現在是誰登入。連不上時不當成登出，免得清掉輸入 */
+let doubt = false; // 有證據顯示登入的人變了
 async function who() {
   const n = ++whoNo, { data, error } = await call('me');
   if (n !== whoNo) return false;
-  if (error) { if (!user) show('error', 'offline'); return false; }
+  if (error) { if (doubt) session(null); if (!user) show('error', 'offline'); return false; }
   session(data); return true;
 }
+/* 已經知道換人或登出：先把畫面蓋住再問；問不到就清掉，不留前一個人的資料 */
+function recheck() { doubt = true; document.body.classList.add('veil'); return who(); }
+function authNews(id) { if (id === (user?.id ?? null)) return; if (id) return recheck(); session(null); who(); }
 function session(u) {
+  doubt = false; document.body.classList.remove('veil');
   if (u && u.id === user?.id) return; // 切回分頁時不要重畫，避免清掉輸入
   if (!u && !user && view === 'home') return;
   user = u; card = null; base = null; syncLater = false; latest = null; dirty = false; edits = 0; rev++;
@@ -186,17 +191,17 @@ $('login').onclick = () => {
   const ua = navigator.userAgent;
   if (/ Line\//.test(ua) && !location.search.includes('openExternalBrowser')) { location.href = '/?openExternalBrowser=1' + (next ? '&next=' + next : ''); return; }
   if (/ Line\/|FBAN|FBAV|Instagram/.test(ua)) return loginFail('inApp');
-  $('login').disabled = true; $('loginErr').hidden = true; location.href = '/auth/login';
+  $('login').disabled = true; $('loginErr').hidden = true; location.href = '/auth/login' + (next ? '?next=' + next : '');
 };
 function loginFail(k = 'loginFail') { $('login').disabled = false; $('loginErr').textContent = t(k); $('loginErr').hidden = false; }
-addEventListener('pageshow', () => { $('login').disabled = false; });
-$('logout').onclick = async () => { if (dirty && edits && !confirm(t('leave'))) return; const { error } = await call('logout'); if (error) return toast('logoutFail'); whoNo++; edits = 0; session(null); tell('auth'); };
+addEventListener('pageshow', e => { $('login').disabled = false; if (e.persisted && user) recheck(); }); // 按上一頁回來的舊畫面
+$('logout').onclick = async () => { if (dirty && edits && !confirm(t('leave'))) return; const { error } = await call('logout', {}, user?.id); if (error?.message === 'account_changed') return recheck(); if (error) return toast('logoutFail'); whoNo++; edits = 0; session(null); tell({ auth: null }); };
 $('retry').onclick = () => { if (user) return load(); show('loading', 'loading'); who(); };
 $('full').onclick = () => { drawFull(); $('dlgFull').showModal(); };
 $('useNew').onclick = () => { $('dlgConflict').close(); adopt(latest); };
 $('useMine').onclick = () => { const m = merge(latest); card = latest; base = latest; drawForm(m.fields, m.hidden); drawOut(); $('dlgConflict').close(); save(); };
 document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () => setTimeout(resync)));
-if (chan) chan.onmessage = e => e.data === 'auth' ? who() : sync();
+if (chan) chan.onmessage = e => e.data?.auth !== undefined ? authNews(e.data.auth) : sync();
 document.addEventListener('visibilitychange', async () => { if (document.hidden) return; const u = user; if (await who() && u && user === u) { sync(); box.load(); } });
 $('tabCard').onclick = () => setTab('card'); $('tabBox').onclick = () => setTab('box');
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText(link()); toast('copied'); } catch { $('copyUrl').textContent = link(); $('dlgCopy').showModal(); } };
@@ -210,6 +215,6 @@ applyLang();
 const bad = /[?&]error=/.test(location.search);
 if (await who()) {
   if (bad && !user) loginFail();
-  if (user) tell('auth'); // 剛登入：其他分頁可能還停在上一個帳號
+  if (user) tell({ auth: user.id }); // 剛登入：其他分頁可能還停在上一個帳號
 }
 if (bad) history.replaceState(null, '', '/' + location.hash);

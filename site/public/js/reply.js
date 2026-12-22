@@ -3,14 +3,14 @@ import { call } from './api.js';
 import { cardHTML, esc, tr } from './shared.js';
 const $ = id => document.getElementById(id), lang = document.documentElement.lang, t = (k, v) => tr(lang, k, v);
 const { slug, name } = document.body.dataset;
-let key = null, me = null, mine = null, sending = false;
+let key = null, me = null, mine = null, sending = false, asked = 0, stale = false;
 
 const uuid = () => { // 舊手機沒有 crypto.randomUUID
   if (crypto.randomUUID) return crypto.randomUUID();
   const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
   return [...b].map((x, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + x.toString(16).padStart(2, '0')).join('');
 };
-const rpc = async (fn, body) => { const { data, error } = await call(fn, body, me); if (error) throw error; if (data !== 'ok') throw new Error(data || 'empty'); };
+const rpc = async (fn, body) => { const { data, error } = await call(fn, body, me); if (['account_changed', 'signed_out'].includes(error?.message)) { me = null; mine = null; stale = true; $('rMine').textContent = ''; } if (error) throw error; if (data !== 'ok') throw new Error(data || 'empty'); };
 const why = e => t({ rate_limited: 'tooMany', no_card: 'linkGone', cannot_exchange: 'cannotExchange', account_changed: 'exAccount', signed_out: 'exAccount', no_own_card: 'exAccount', own_card: 'ownCard' }[e.message] || 'sendFail');
 const say = (el, s) => { el.textContent = s; el.hidden = !s; };
 async function send(btn, err, job) {
@@ -25,21 +25,31 @@ function done(k) {
 
 /* 有登入過的瀏覽器才問，沒註冊的人不多一次往返。帳號與名片同一次讀回，不會配錯人 */
 async function account() {
-  if (!('in' in document.body.dataset)) return;
-  const { data, error } = await call('mine'); if (error) throw error;
-  if (data) { me = data.id; mine = data.cards; }
+  const n = ++asked, { data, error } = await call('mine'); if (n !== asked) return;
+  stale = !!error; if (error || data?.id !== me) forget();
+  if (error) console.warn(error.message); else if (data) { me = data.id; mine = data.cards; }
 }
-const ready = account().catch(e => console.warn(e.message));
+/* 換人或登出後，前一個人的名片與輸入都不能留在頁面裡 */
+function forget() {
+  if (!me) return;
+  me = null; mine = null; key = null; $('rMine').textContent = ''; $('rForm').reset();
+  if (!$('rEx').hidden || !$('rDone').hidden) $('dlgReply').close();
+  $('rEx').hidden = $('rDone').hidden = true;
+}
+let ready = 'in' in document.body.dataset ? account() : Promise.resolve();
+if (window.BroadcastChannel) new BroadcastChannel('stackcard').onmessage = e => { const id = e.data?.auth; if (id === undefined || id === me) return; forget(); asked++; if (id) ready = account(); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden && me) ready = account(); });
+addEventListener('pageshow', e => { if (e.persisted && me) { forget(); ready = account(); } });
 
 $('reply').onclick = async () => {
-  $('reply').disabled = true; await ready; $('reply').disabled = false;
+  $('reply').disabled = true; if (stale) ready = account(); for (let r; r !== ready;) { r = ready; await r; } $('reply').disabled = false;
   if ($('rDone').hidden) {
     const own = mine?.some(c => c.slug === slug), ex = !!mine?.length;
     $('rForm').hidden = ex; $('rEx').hidden = !ex;
-    if (me && !ex) $('rLogin').textContent = t('makeFirst');
+    $('rLogin').textContent = t(me && !ex ? 'makeFirst' : 'haveAccount');
     if (ex) {
       const c = mine[0];
-      $('rMine').innerHTML = own ? `<p>${esc(t('ownCard'))}</p>` : cardHTML(Object.fromEntries(Object.entries(c.fields).filter(([k]) => !c.hidden.includes(k))), lang);
+      $('rMine').innerHTML = own ? `<p>${esc(t('ownCard'))}</p>` : cardHTML(c.fields, lang);
       $('exYes').hidden = $('exNote').hidden = own;
     }
   }
@@ -54,7 +64,7 @@ $('rForm').onsubmit = e => {
   key ||= uuid(); const k = key;
   send($('rSend'), $('rErr'), async () => { await rpc('submit_reply', { p_slug: slug, p_fields: f, p_key: k }); $('rForm').reset(); done('sent'); });
 };
-$('exYes').onclick = () => send($('exYes'), $('exErr'), async () => { await rpc('exchange_cards', { p_owner: me, p_slug: slug }); done('exDone'); });
+$('exYes').onclick = () => send($('exYes'), $('exErr'), async () => { const m = me; await rpc('exchange_cards', { p_owner: m, p_slug: slug }); if (me === m) done('exDone'); });
 $('report').onclick = () => { $('repForm').hidden = false; $('repDone').hidden = true; say($('repErr'), ''); $('dlgReport').showModal(); };
 $('repForm').onsubmit = e => {
   e.preventDefault(); const f = $('repForm').elements;
