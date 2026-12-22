@@ -58,7 +58,8 @@ test('AC12 隱藏欄位不出現在頁面、聯絡人檔與資料庫回應', asy
   for (const p of ['', '.vcf']) {
     const r = await get('/c/' + card.slug + p), b = await r.text();
     assert.equal(r.status, 200); assert.match(b, /王小明/);
-    for (const s of ['0912', '0988', '祕密路', card.id, A.id, 'mobile']) assert.ok(!b.includes(s), s);
+    for (const s of ['0912', '0988', '祕密路', card.id, A.id]) assert.ok(!b.includes(s), s);
+    assert.ok(!/<dt>手機|TEL/.test(b)); // 連「有手機但不公開」都不能看出來
   }
 });
 test('AC3 聯絡人檔格式與中文正確', async () => {
@@ -74,7 +75,8 @@ test('名片內容不能夾帶程式或危險連結', async () => {
   const X = { name: '<img src=x onerror=alert(1)>', website: 'javascript:alert(1)', email: 'a@b.c?bcc=z@z.z', bio: 'a\rTEL:999\r\nEND:VCARD', line: '"><script>1</script>' };
   const { data } = await save(B, X);
   const h = await (await get('/c/' + data.slug)).text();
-  assert.ok(!/<img src=x|<script|href="javascript|href="mailto/.test(h));
+  assert.deepEqual(h.match(/<script[^>]*>/g), ['<script src="/config.js" defer>', '<script type="module" src="/js/reply.js">']); // 只有自己的兩支
+  assert.ok(!/<img src=x|href="javascript|href="mailto/.test(h));
   const v = await (await get('/c/' + data.slug + '.vcf')).text();
   assert.ok(!/[\r\n]TEL:999/.test(v)); assert.equal(v.match(/END:VCARD(\r\n)?$/g).length, 1); assert.ok(!/\r(?!\n)/.test(v));
 });

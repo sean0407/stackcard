@@ -1,31 +1,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
-import { env, newUser, save, site } from './helpers.mjs';
-let br, web; const shots = fileURLToPath(new URL('./shots/', import.meta.url)); mkdirSync(shots, { recursive: true });
-before(async () => { web = await site(); br = await chromium.launch(); });
-after(async () => { await br?.close(); web?.close(); });
-const key = `sb-${new URL(env.url).hostname.split('.')[0]}-auth-token`;
-async function open(u, width, height = 740, extra = {}) {
-  const cx = await br.newContext({ viewport: { width, height }, locale: 'zh-TW', ...extra });
-  if (u) await cx.addInitScript(([k, s]) => { if (!sessionStorage.seeded) { localStorage.setItem(k, s); sessionStorage.seeded = 1; } }, [key, JSON.stringify(u.session)]);
-  await cx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
-  const p = await cx.newPage(); p.errs = [];
-  p.on('pageerror', e => p.errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/ERR_FAILED|404/.test(m.text())) p.errs.push(m.text()); });
-  return p;
-}
-const fits = async (p, name) => {
-  const r = await p.evaluate(() => { const W = document.documentElement.clientWidth;
-    const vis = e => { const b = e.getBoundingClientRect(); return b.width && b.height && getComputedStyle(e).visibility !== 'hidden' ? b : null; };
-    return { sw: document.documentElement.scrollWidth, W,
-      out: [...document.querySelectorAll('body *')].filter(e => { const b = vis(e); return b && (b.right > W + 1 || b.left < -1); }).map(e => e.tagName + '.' + e.className).slice(0, 5),
-      thin: [...document.querySelectorAll('dd,p,button,label,h1')].filter(e => { const b = vis(e); return b && e.textContent.trim().length > 3 && b.width < 60 && b.height > 60; }).map(e => e.textContent.slice(0, 20)) }; });
-  assert.ok(r.sw <= r.W, name + ' 橫向捲動 ' + r.sw); assert.deepEqual(r.out, [], name); assert.deepEqual(r.thin, [], name);
-  await p.screenshot({ path: shots + name + '.png', fullPage: true });
-};
-const LONG = { name: '歐陽范姜雅文芷晴瑪格麗特', nameAlt: 'Margaret Alexandrina Ouyang-Fanjiang', title: '亞太區策略合作暨通路行銷資深副總經理', company: '晨光國際整合行銷設計顧問股份有限公司', dept: '企業永續發展與新創事業合作推廣處', mobile: '+886 912-345-678 / 0988-111-222', phone: '02-2345-6789 分機 12345', email: 'margaret.alexandrina.ouyang.fanjiang@very-long-company-name.example.com', website: 'https://www.very-long-company-name.example.com/teams/asia-pacific/margaret-ouyang', address: '臺北市信義區信義路五段七號八十九樓之三（近捷運台北101/世貿站四號出口）', line: 'margaret_ouyang_fanjiang_2026', social: 'Instagram @margaret.ouyang.official\nFacebook Margaret Ouyang', bio: '二十年通路經驗，專長是跨國品牌合作、展會規劃和零售陳列。\n歡迎聊聊新的合作。' };
+import { newUser, save } from './helpers.mjs';
+import { browser, fits, LONG, open, shots } from './page.mjs';
+let web; before(async () => { web = await browser.start(); }); after(() => browser.stop());
 
 for (const w of [320, 375, 1280]) test(`版面 ${w}`, async () => {
   const u = await newUser(); await save(u, LONG);
@@ -38,7 +15,7 @@ for (const w of [320, 375, 1280]) test(`版面 ${w}`, async () => {
     await p.locator('#rotate').click(); await fits(p, `rotate-${w}`); await p.locator('#dlgRotate [data-close]').click();
     const href = await p.locator('#open').getAttribute('href'); assert.deepEqual(p.errs, []);
     p = await open(null, w); await p.goto(href); await fits(p, `card-${w}`);
-    const b = await p.locator('.act .btn').boundingBox(); assert.ok(b.y + b.height <= 740, '存檔按鈕一打開就看得到'); assert.deepEqual(p.errs, []);
+    const b = await p.locator('.act .btn').first().boundingBox(); assert.ok(b.y + b.height <= 740, '存檔按鈕一打開就看得到'); assert.deepEqual(p.errs, []);
     p = await open(null, w, 740, { colorScheme: 'dark' }); await p.goto(href); await fits(p, `card-dark-${w}`);
   } finally { await u.drop(); }
 });
@@ -78,7 +55,7 @@ test('AC20 慢速 4G 下兩秒內看到姓名與存檔按鈕（五次中位數�
   try {
     for (let i = 0; i < 5; i++) { const p = await open(null, 375); const s = await p.context().newCDPSession(p);
       await s.send('Network.emulateNetworkConditions', { offline: false, latency: 150, downloadThroughput: 1.6e6 / 8, uploadThroughput: 750e3 / 8 });
-      const t = Date.now(); await p.goto(web.base + '/c/' + data.slug, { waitUntil: 'commit' }); await p.locator('.card h1').waitFor(); await p.locator('.act .btn').waitFor(); ms.push(Date.now() - t); await p.context().close(); }
+      const t = Date.now(); await p.goto(web.base + '/c/' + data.slug, { waitUntil: 'commit' }); await p.locator('.card h1').waitFor(); await p.locator('.act .btn').first().waitFor(); ms.push(Date.now() - t); await p.context().close(); }
     ms.sort((a, b) => a - b); console.log('ms', ms); assert.ok(ms[2] < 2000);
   } finally { await u.drop(); }
 });

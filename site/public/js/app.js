@@ -1,5 +1,6 @@
 /* 登入、編輯自己的名片、QR code */
 import { FIELDS, WIDE, LANGS, cardHTML, esc, pickLang, tr } from './shared.js';
+import { contactBox } from './contacts.js';
 const $ = id => document.getElementById(id);
 const pref = v => { try { if (v) localStorage.setItem('sc-lang', v); return localStorage.getItem('sc-lang'); } catch { return v || null; } }; // 瀏覽器封鎖儲存時也要能用
 let lang = LANGS.includes(pref()) ? pref() : pickLang(navigator.language);
@@ -10,18 +11,31 @@ const COLS = 'id,slug,version,fields,hidden';
 const cfg = window.STACKCARD || {};
 const sb = cfg.url && cfg.key && window.supabase ? window.supabase.createClient(cfg.url, cfg.key, { auth: { flowType: 'pkce' } }) : null;
 
+/* 從別人的名片頁過來登入或做名片，做完要回去交換。只收名片碼，不收網址 */
+const SLUG = /^[A-Za-z0-9_-]{16}$/;
+let next = new URLSearchParams(location.search).get('next');
+try { if (SLUG.test(next || '')) sessionStorage.setItem('sc-next', next); else next = sessionStorage.getItem('sc-next'); } catch { /* 存不了就只用網址上的 */ }
+if (!SLUG.test(next || '')) next = null;
+function goNext() { const s = next; next = null; try { sessionStorage.removeItem('sc-next'); } catch { /* 同上 */ } edits = 0; location.replace('/c/' + s + '#exchange'); }
+
+let tab = location.hash === '#box' ? 'box' : 'card';
+function setTab(v) { tab = v; history.replaceState(null, '', v === 'box' ? '#box' : location.pathname); show(view); scrollTo(0, 0); if (v === 'box') box.load(); }
+
 /* ---- 畫面 ---- */
 function show(v, key) {
   view = v; if (key) stateKey = key;
-  $('home').hidden = v !== 'home'; $('edit').hidden = v !== 'edit'; $('logout').hidden = !user;
-  $('state').hidden = v !== 'loading' && v !== 'error'; $('state').textContent = t(stateKey);
-  $('retry').hidden = v !== 'error' || !sb;
+  const inBox = !!user && tab === 'box';
+  $('home').hidden = v !== 'home'; $('edit').hidden = v !== 'edit' || inBox; $('logout').hidden = !user;
+  $('tabs').hidden = !user; $('box').hidden = !inBox; $('nextNote').hidden = !next;
+  $('tabCard').setAttribute('aria-current', !inBox); $('tabBox').setAttribute('aria-current', inBox);
+  $('state').hidden = inBox || (v !== 'loading' && v !== 'error'); $('state').textContent = t(stateKey);
+  $('retry').hidden = inBox || v !== 'error' || !sb;
 }
 function applyLang() {
   document.documentElement.lang = lang; document.title = t('docTitle'); $('lang').value = lang;
   document.querySelectorAll('[data-i]').forEach(e => { e.textContent = t(e.dataset.i); });
   document.querySelectorAll('[data-ia]').forEach(e => e.setAttribute('aria-label', t(e.dataset.ia)));
-  $('state').textContent = t(stateKey);
+  $('state').textContent = t(stateKey); box?.draw();
   $('sample').innerHTML = cardHTML({ name: t('sampleName'), title: t('sampleTitle'), company: t('sampleCompany'), mobile: '0900-000-000', email: 'hello@example.com' }, lang);
   if (view === 'edit') { document.querySelectorAll('[data-h]').forEach(e => e.setAttribute('aria-label', t('showAria', { f: t(e.dataset.h) }))); drawOut(); saveState(dirty ? 'unsaved' : ''); }
 }
@@ -67,12 +81,15 @@ const drawFull = () => { $('fullQr').innerHTML = qrSvg(link()); $('fullName').te
 function adopt(row) { card = row; base = row; dirty = false; edits = 0; drawForm(row.fields, row.hidden); drawOut(); saveState(''); }
 const fetchCard = () => sb.from('my_cards').select(COLS).order('created_at').limit(1);
 
+const box = sb && contactBox({ sb, user: () => user, t, lang: () => lang, toast });
+
 /* ---- 資料 ---- */
 async function load() {
   const u = user; show('loading', 'loading');
   const { data, error } = await fetchCard();
   if (user !== u) return; // 讀取途中換人或登出
   if (error) return show('error', 'loadFail');
+  if (data[0] && next) return goNext();
   show('edit');
   if (data[0]) return adopt(data[0]);
   card = null; dirty = true; edits = 0;
@@ -92,6 +109,7 @@ async function save(e) {
     if (error?.message === 'account_changed') return saveState('accountChanged', true);
     if (error) throw error;
     card = data; base = data; dirty = edits !== at; drawOut(); saveState(dirty ? 'unsaved' : 'saved'); tell();
+    if (next && !dirty) goNext();
   } catch (err) { console.error(err.message); if (user === u) saveState('saveFail', true); }
   finally { setBusy(false); }
 }
@@ -149,8 +167,8 @@ function session(s) {
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   // 共用電腦：上一位使用者的資料不能留在頁面裡
   for (const i of ['fields', 'preview', 'qr', 'fullQr', 'fullName', 'copyUrl', 'latest', 'saveState', 'qrNote', 'rotErr']) $(i).textContent = '';
-  $('open').removeAttribute('href'); $('toast').hidden = true;
-  if (user) load(); else show('home');
+  $('open').removeAttribute('href'); $('toast').hidden = true; box.clear();
+  if (user) { load(); box.load(); } else show('home');
 }
 
 /* ---- 事件 ---- */
@@ -160,7 +178,7 @@ $('fields').addEventListener('input', () => { edits++; dirty = true; saveState('
 $('login').onclick = async () => {
   // Google 不允許在 App 內建的瀏覽器登入：LINE 可以要求改用外部瀏覽器，其他 App 只能請使用者自己開
   const ua = navigator.userAgent;
-  if (/ Line\//.test(ua) && !location.search.includes('openExternalBrowser')) { location.href = '/?openExternalBrowser=1'; return; }
+  if (/ Line\//.test(ua) && !location.search.includes('openExternalBrowser')) { location.href = '/?openExternalBrowser=1' + (next ? '&next=' + next : ''); return; }
   if (/ Line\/|FBAN|FBAV|Instagram/.test(ua)) return loginFail('inApp');
   $('login').disabled = true; $('loginErr').hidden = true;
   const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + '/' } });
@@ -175,7 +193,8 @@ $('useNew').onclick = () => { $('dlgConflict').close(); adopt(latest); };
 $('useMine').onclick = () => { const m = merge(latest); card = latest; base = latest; drawForm(m.fields, m.hidden); drawOut(); $('dlgConflict').close(); save(); };
 document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () => setTimeout(resync)));
 if (chan) chan.onmessage = sync;
-document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { sync(); box?.load(); } });
+$('tabCard').onclick = () => setTab('card'); $('tabBox').onclick = () => setTab('box');
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText(link()); toast('copied'); } catch { $('copyUrl').textContent = link(); $('dlgCopy').showModal(); } };
 $('share').onclick = () => navigator.share({ title: t('cardDoc', { n: card.fields.name }), url: link() }).catch(() => {});
 $('rotate').onclick = () => { $('rotErr').hidden = true; $('dlgRotate').showModal(); };

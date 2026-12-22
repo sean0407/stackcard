@@ -30,9 +30,11 @@
     </div>
     <div id="sample" aria-hidden="true" inert></div>
   </section>
+  <nav id="tabs" class="tabs" data-ia="tabs" hidden><button id="tabCard" data-i="tabCard"></button><button id="tabBox"><span data-i="tabBox"></span><b id="waitN" hidden></b></button></nav>
   <section id="edit" hidden>
     <h1 data-i="editTitle"></h1>
     <p class="lead" data-i="editLead"></p>
+    <p class="note" id="nextNote" data-i="nextNote" hidden></p>
     <div class="cols" id="cols">
       <form id="form" novalidate>
         <div id="fields" class="fields"></div>
@@ -55,6 +57,15 @@
       </div>
     </div>
   </section>
+  <section id="box" hidden>
+    <h1 data-i="tabBox"></h1>
+    <p class="state" id="boxState"></p><button class="btn ghost" id="boxRetry" data-i="retry" hidden></button>
+    <div id="boxBody" hidden>
+      <section id="waitSec"><h2 data-i="wait"></h2><p class="small" data-i="waitNote"></p><ul class="list" id="waitList"></ul></section>
+      <section><h2 data-i="keptTitle"></h2><p class="small" id="keptNone" data-i="keptNone"></p><ul class="list" id="keptList"></ul><button class="btn ghost" id="more" data-i="more" hidden></button></section>
+      <details id="blockSec" hidden><summary id="blockSum"></summary><ul class="list" id="blockList"></ul></details>
+    </div>
+  </section>
 </main>
 <dialog id="dlgFull" class="full"><div id="fullQr"></div><p id="fullName"></p><button class="btn ghost" data-close data-i="close"></button></dialog>
 <dialog id="dlgRotate" aria-labelledby="rt"><h2 id="rt" data-i="rotateTitle"></h2><p data-i="rotateBody"></p><p class="err" id="rotErr" role="alert" hidden></p>
@@ -62,6 +73,14 @@
 <dialog id="dlgConflict" aria-labelledby="cf"><h2 id="cf" data-i="conflictTitle"></h2><p data-i="conflictBody"></p><div id="latest"></div>
   <div class="row"><button class="btn red" id="useNew" data-i="useNew"></button><button class="btn ghost" id="useMine" data-i="useMine"></button></div></dialog>
 <dialog id="dlgCopy" aria-labelledby="cp"><p id="cp" data-i="copyFail"></p><p class="url" id="copyUrl"></p><button class="btn ghost" data-close data-i="close"></button></dialog>
+<dialog id="dlgContact"><div id="cCard"></div><p class="small" id="cFrom"></p>
+  <div class="acts"><button class="btn red" id="cKeep" data-i="keep"></button><button class="btn red" id="cVcf" data-i="cardSave"></button><button class="btn ghost" id="cDel" data-i="del"></button><button class="btn ghost" id="cBlock" data-i="block"></button><button class="btn ghost" id="cReport" data-i="report"></button></div>
+  <button class="btn ghost" data-close data-i="close"></button></dialog>
+<dialog id="dlgAsk" aria-labelledby="askTitle"><h2 id="askTitle"></h2><p id="askBody"></p><div class="row"><button class="btn red" id="askYes"></button><button class="btn ghost" data-close data-i="cancel"></button></div></dialog>
+<dialog id="dlgReport" aria-labelledby="rpT"><h2 id="rpT" data-i="reportTitle"></h2><form id="repForm" class="stack"><p class="small" data-i="reportNote"></p>
+  <label><span data-i="reason"></span><select name="reason"><option value="impersonation" data-i="impersonation"></option><option value="spam" data-i="spam"></option><option value="offensive" data-i="offensive"></option><option value="other" data-i="other"></option></select></label>
+  <label><span data-i="detail"></span><textarea name="detail" rows="3" maxlength="500"></textarea></label>
+  <div class="row"><button class="btn red" data-i="repSend"></button><button type="button" class="btn ghost" data-close data-i="cancel"></button></div></form></dialog>
 <div id="toast" role="status" hidden></div>
 <script src="/config.js"></script>
 <script src="/vendor/supabase.js"></script>

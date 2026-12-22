@@ -1,0 +1,91 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { anon, clearHits as clear, newUser, save, sql } from './helpers.mjs';
+const COLS = 'id,status,fields,registered';
+let A, B, a, b;
+before(async () => { clear(); A = await newUser(); B = await newUser();
+  a = (await save(A, { name: '甲', mobile: '0911000111', email: 'a@x.test' }, ['mobile'])).data; b = (await save(B, { name: '乙', email: 'b@x.test' })).data; });
+after(async () => { await A?.drop(); await B?.drop(); });
+const reply = (slug, fields, key = randomUUID(), sb = anon) => sb.rpc('submit_reply', { p_slug: slug, p_fields: fields, p_key: key });
+const box = u => u.sb.from('contacts').select(COLS).order('created_at').then(r => { assert.ifError(r.error); return r.data; });
+
+test('AC4 沒註冊的人回傳：先待確認，收下才進名片匣，重送不會變兩筆', async () => {
+  const k = randomUUID(), f = { name: '訪客', mobile: '0922333444' };
+  for (let i = 0; i < 3; i++) assert.ifError((await reply(a.slug, f, k)).error);
+  let r = await box(A); assert.equal(r.length, 1); assert.deepEqual([r[0].status, r[0].fields, r[0].registered], ['pending', f, false]);
+  assert.ifError((await A.sb.from('contacts').update({ status: 'kept' }).eq('id', r[0].id)).error);
+  r = await box(A); assert.equal(r[0].status, 'kept'); assert.ok((await A.sb.from('contacts').update({ status: 'pending' }).eq('id', r[0].id)).error);
+});
+test('回傳內容不合規就拒絕', async () => {
+  for (const f of [{ name: '只有姓名' }, { name: 'x', mobile: '  ' }, { mobile: '0911' }, { name: 'x', email: 'a@b.c', evil: '1' }, null, [], { name: 'x', email: 'e'.repeat(501) }])
+    assert.equal((await reply(a.slug, f)).error?.message, 'bad_input', JSON.stringify(f)?.slice(0, 60));
+  assert.equal((await reply('AAAAAAAAAAAAAAAA', { name: 'x', line: 'y' })).error?.message, 'no_card');
+});
+test('AC5 雙方都有帳號：一次確認兩邊都有，重複與同時按都不會變兩筆，不帶出隱藏欄位', async () => {
+  const go = (u, s) => u.sb.rpc('exchange_cards', { p_owner: u.id, p_slug: s });
+  const rs = await Promise.all([go(B, a.slug), go(A, b.slug), go(B, a.slug), go(A, b.slug)]); rs.forEach(r => assert.ifError(r.error));
+  const x = (await box(A)).filter(c => c.registered), y = (await box(B)).filter(c => c.registered);
+  assert.equal(x.length, 1); assert.equal(y.length, 1); assert.equal(x[0].status, 'kept'); assert.equal(y[0].status, 'kept');
+  assert.deepEqual(x[0].fields, b.fields); assert.deepEqual(y[0].fields, { name: '甲', email: 'a@x.test' });
+  assert.equal((await go(A, a.slug)).error?.message, 'own_card');
+  assert.equal((await A.sb.rpc('exchange_cards', { p_owner: B.id, p_slug: b.slug })).error?.message, 'account_changed');
+  assert.equal((await anon.rpc('exchange_cards', { p_owner: A.id, p_slug: b.slug })).error?.code, '42501');
+  const C = await newUser(); try { assert.equal((await go(C, a.slug)).error?.message, 'no_own_card'); } finally { await C.drop(); }
+});
+test('AC13 名片匣、封鎖名單、檢舉都不能越權', async () => {
+  const id = (await box(A))[0].id;
+  assert.deepEqual((await B.sb.from('contacts').select(COLS).eq('id', id)).data, []);
+  assert.deepEqual((await B.sb.from('contacts').update({ status: 'kept' }).eq('id', id).select('id')).data, []);
+  assert.deepEqual((await B.sb.from('contacts').delete().eq('id', id).select('id')).data, []);
+  assert.equal((await B.sb.rpc('block_contact', { p_contact: id })).error?.message, 'not_found');
+  assert.equal((await B.sb.rpc('report_contact', { p_contact: id, p_reason: 'spam', p_detail: '' })).error?.message, 'not_found');
+  assert.equal((await A.sb.from('contacts').select('peer')).error?.code, '42501'); // 不外洩對方帳號
+  assert.equal((await A.sb.from('blocks').select('peer')).error?.code, '42501');
+  for (const q of [A.sb.from('contacts').insert({ owner: A.id, status: 'kept', fields: { name: 'x' } }), A.sb.from('contacts').update({ fields: { name: 'x' } }).eq('id', id), A.sb.from('blocks').insert({ owner: A.id, label: 'x' }), A.sb.from('my_cards').update({ suspended: false }).eq('id', a.id),
+    anon.from('contacts').select(COLS), anon.from('blocks').select('id'), anon.from('contacts').delete().eq('id', id), anon.rpc('block_contact', { p_contact: id }), anon.rpc('report_contact', { p_contact: id, p_reason: 'spam', p_detail: '' })]) assert.equal((await q).error?.code, '42501');
+  assert.ok((await A.sb.schema('private').from('reports').select('*')).error);
+  assert.equal((await box(A)).length, 2);
+});
+test('AC14 封鎖後對方換方式再送也收不到，對方不會知道；解除後恢復', async () => {
+  const C = await newUser(), D = await newUser();
+  try {
+    const c = (await save(C, { name: '丙', email: 'c@x.test' })).data; const d = (await save(D, { name: '丁', email: 'Ding@x.test' })).data;
+    await reply(c.slug, { name: '騷擾', mobile: '+886 912-345-678' }); await reply(c.slug, { name: '騷擾2', mobile: '0912345678', email: 'z@z.test' });
+    await C.sb.rpc('block_contact', { p_contact: (await box(C))[0].id }); assert.equal((await box(C)).length, 0);
+    assert.ifError((await reply(c.slug, { name: '換名字', phone: '0912 345 678' })).error); assert.equal((await box(C)).length, 0);
+    await D.sb.rpc('exchange_cards', { p_owner: D.id, p_slug: c.slug }); await C.sb.rpc('block_contact', { p_contact: (await box(C))[0].id });
+    for (const [u, s] of [[D, c.slug], [C, d.slug]]) assert.equal((await u.sb.rpc('exchange_cards', { p_owner: u.id, p_slug: s })).error?.message, 'cannot_exchange');
+    assert.ifError((await reply(c.slug, { name: '丁', email: 'ding@X.test' })).error); assert.equal((await box(C)).length, 0);
+    const bl = (await C.sb.from('blocks').select('id,label')).data; assert.equal(bl.length, 2);
+    await C.sb.from('blocks').delete().in('id', bl.map(x => x.id)); await reply(c.slug, { name: '丁', email: 'ding@x.test' }); assert.equal((await box(C)).length, 1);
+  } finally { await C.drop(); await D.drop(); }
+});
+test('AC14 大量回傳會被擋下，同時送也一樣', async () => {
+  clear(); const C = await newUser(); const c = (await save(C, { name: 'n' })).data;
+  try { const rs = await Promise.all(Array.from({ length: 45 }, (_, i) => reply(c.slug, { name: 'n' + i, line: 'l' + i })));
+    assert.equal(rs.filter(r => !r.error).length, 30); assert.ok(rs.filter(r => r.error).every(r => r.error.message === 'rate_limited')); assert.equal((await box(C)).length, 30);
+  } finally { clear(); await C.drop(); }
+});
+test('AC14 猜連結會被擋下，正常看名片不受影響', async () => {
+  clear(); try {
+    sql(`do $$ begin perform set_config('request.headers','{"cf-connecting-ip":"203.0.113.9"}',true); for i in 1..299 loop perform private.hit('miss:'||private.caller(),300,'10 minutes'); end loop; end $$`);
+    const as = (ip, s) => sql(`begin; select set_config('request.headers','{"cf-connecting-ip":"${ip}"}',true); select public.public_card('${s}') is null; commit`);
+    assert.match(as('203.0.113.9', 'AAAAAAAAAAAAAAAA'), /\nt\n/); assert.throws(() => as('203.0.113.9', 'AAAAAAAAAAAAAAAA')); assert.match(as('203.0.113.9', a.slug), /\nf\n/); assert.match(as('203.0.113.10', 'AAAAAAAAAAAAAAAA'), /\nt\n/);
+    assert.equal(sql("select count(*) from private.rate_hits where bucket like '%203.0.113%'"), '0'); // 不存位址原文
+  } finally { clear(); }
+});
+test('AC14 檢舉會留下紀錄；停用的名片打不開，本人也不能自己解除', async () => {
+  const C = await newUser(); const c = (await save(C, { name: '假冒', mobile: '0900999888' }, ['mobile'])).data;
+  try {
+    assert.ifError((await anon.rpc('report_card', { p_slug: c.slug, p_reason: 'impersonation', p_detail: '說明' })).error);
+    assert.ok((await anon.rpc('report_card', { p_slug: c.slug, p_reason: 'nope', p_detail: '' })).error);
+    assert.equal(sql(`select kind||reason||detail||(snapshot ? 'mobile') from private.reports where card='${c.id}'`), 'cardimpersonation說明false');
+    sql(`update public.my_cards set suspended=true where id='${c.id}'`); assert.equal((await anon.rpc('public_card', { p_slug: c.slug })).data, null);
+    const s = (await C.sb.rpc('rotate_card_slug', { p_card: c.id })).data; assert.equal((await anon.rpc('public_card', { p_slug: s })).data, null);
+  } finally { await C.drop(); }
+});
+test('刪除帳號：自己的名片匣消失，對方手上的還在', async () => {
+  const C = await newUser(); await save(C, { name: '戊' }); await C.sb.rpc('exchange_cards', { p_owner: C.id, p_slug: a.slug });
+  await C.drop(); assert.equal(sql(`select count(*) from public.contacts where owner='${C.id}'`), '0'); assert.ok((await box(A)).some(x => x.fields.name === '戊'));
+});

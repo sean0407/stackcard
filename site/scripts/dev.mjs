@@ -12,7 +12,7 @@ import config from '../api/config.js';
 const root = fileURLToPath(new URL('..', import.meta.url)), pub = join(root, 'public');
 export function localEnv() {
   const s = JSON.parse(execFileSync('supabase', ['status', '-o', 'json'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
-  return { url: s.API_URL, anon: s.PUBLISHABLE_KEY || s.ANON_KEY, admin: s.SECRET_KEY || s.SERVICE_ROLE_KEY };
+  return { db: s.DB_URL, url: s.API_URL, anon: s.PUBLISHABLE_KEY || s.ANON_KEY, admin: s.SECRET_KEY || s.SERVICE_ROLE_KEY };
 }
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 export function start(port = 3000) {
