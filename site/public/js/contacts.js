@@ -18,10 +18,11 @@ export function contactBox({ api, user, t, lang, toast, changed }) {
   /* 依收到的日子分組：今天、昨天，再往前用月份 */
   const day = d => { const x = new Date(d), n = new Date(), ago = Math.round((new Date(n).setHours(0, 0, 0, 0) - new Date(x).setHours(0, 0, 0, 0)) / 864e5); return ago <= 0 ? t('today') : ago === 1 ? t('yesterday') : x.toLocaleDateString(lang() === 'en' ? 'en' : 'zh-TW', { year: 'numeric', month: 'long' }); };
   const norm = s => s.normalize('NFKC').toLowerCase(), digits = s => s.replace(/\D/g, '');
-  const hit = c => { const s = norm(Object.values(c.fields).join(' ')), k = norm(q), n = digits(k); return k.split(/\s+/).every(w => s.includes(w)) || (n.length > 2 && n.length === k.replace(/[\s+()-]/g, '').length && [...parts(c.fields.mobile), ...parts(c.fields.phone)].some(x => digits(x).includes(n))); };
+  const hit = c => { const k = norm(q), n = digits(k), num = /^[\d\s+()-]+$/.test(k), all = Object.values(c.fields).map(norm), s = all.join('\n'); return (num ? all.some(x => x.includes(k)) : k.split(/\s+/).every(w => s.includes(w))) || (n.length > 2 && n.length === k.replace(/[\s+()-]/g, '').length && [...parts(c.fields.mobile), ...parts(c.fields.phone)].some(x => digits(x).includes(n))); };
 
   function draw() {
     const at = document.activeElement, was = $('boxBody').contains(at) && at.closest('li')?.querySelector('[data-open]')?.dataset.open, on = at?.matches?.('[data-open]') ? '[data-open]' : '.btn';
+    if (!more) cut = false;
     const n = wait.length, found = q ? kept.filter(hit) : kept, groups = [];
     for (const c of found) { const d = day(c.created_at); if (groups.at(-1)?.d !== d) groups.push({ d, rows: [] }); groups.at(-1).rows.push(row(c)); }
     $('waitN').textContent = n ? t('wait', { n }) : '';

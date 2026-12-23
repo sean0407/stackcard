@@ -158,7 +158,10 @@ test('審查：搜尋還沒讀完不說找不到，讀到一半斷線要能重�
     const p = await open(u, 375); await p.goto(web.base); await p.locator('#keptList li').nth(99).waitFor(); await p.waitForTimeout(200); let go; const wait = new Promise(r => { go = r; }); await p.route('**/api/contacts', async r => { await wait; await r.abort(); });
     await p.fill('#find', '客戶150'); await p.waitForTimeout(100); assert.ok(!(await p.textContent('#keptNone')).includes('找不到')); go(); await p.getByText('讀不到名片匣').waitFor();
     await p.unroute('**/api/contacts'); await p.locator('#more', { hasText: '重試' }).click(); await p.waitForFunction(() => document.querySelectorAll('#keptList li').length === 1);
-    await p.fill('#find', '33302'); await p.getByText('找不到「33302」').waitFor(); await p.fill('#find', '222333'); await p.waitForFunction(() => document.querySelectorAll('#keptList li').length === 150);
+    await p.fill('#find', '33302'); await p.getByText('找不到「33302」').waitFor(); await p.fill('#find', '333 02'); await p.getByText('找不到「333 02」').waitFor(); await p.fill('#find', '0911 222'); await p.waitForFunction(() => document.querySelectorAll('#keptList li').length === 150); await p.fill('#find', '222333'); await p.waitForFunction(() => document.querySelectorAll('#keptList li').length === 150);
+    // 讀到一半斷線後，名單變少到一頁內：重讀成功就不能還說讀取失敗
+    const g = await open(u, 375); await g.goto(web.base); await g.locator('#keptList li').nth(99).waitFor(); await g.waitForTimeout(200); await g.route('**/api/contacts', r => r.abort()); await g.fill('#find', '沒有的人'); await g.getByText('讀不到名片匣').waitFor();
+    sql(`delete from public.contacts where owner = '${u.id}' and fields->>'name' > '客戶2'`); await g.unroute('**/api/contacts'); await g.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await g.getByText('找不到「沒有的人」').waitFor();
   } finally { await u.drop(); }
 });
 test('審查：回傳表單在換人後，姓名印章也要清掉', async () => {

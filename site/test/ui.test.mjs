@@ -141,7 +141,7 @@ test('沒登入先填名片：登入後直接存好並翻到 QR code，暫存用
   const sub = 'draft-' + randomUUID(); fake.who = { sub, email: 'draft@example.test', name: 'Google 名字', email_verified: true };
   try {
     const p = await open(null, 375); await p.goto(web.base); await p.click('#login'); assert.match(await p.textContent('#saveState'), /請先填姓名/); assert.ok(!p.reqs.some(x => x.includes('/auth/login')));
-    await p.fill('#f-name', '先填的人'); await p.fill('#f-mobile', '0911222333'); await p.click('#login'); await saved(p);
+    await p.fill('#f-name', '先填的人'); assert.equal(await p.textContent('#seal'), '先', '印章要跟著姓名變'); await p.fill('#f-mobile', '0911222333'); await p.click('#login'); await saved(p);
     assert.ok(!p.reqs.some(x => decodeURIComponent(x).includes('先填的人')), '填的內容不放進網址'); assert.equal(await p.evaluate(() => sessionStorage.length), 0);
     const h = await (await fetch(await p.getAttribute('#open', 'href'))).text(); assert.ok(h.includes('先填的人') && h.includes('0911222333') && !h.includes('draft@example.test'), 'Google 的 Email 不公開'); assert.deepEqual(p.errs, []);
     // 已經有名片的人又填了一張：保留原本那張，不覆蓋
@@ -220,4 +220,23 @@ test('瀏覽器沒有登入記號但其實已登入：先打的字不會不見�
     const p = await open(null, 375); await signIn(p.context(), u); let go; const wait = new Promise(r => { go = r; }); await p.route('**/api/me', async r => { await wait; await r.continue(); });
     await p.goto(web.base); await p.fill('#f-name', '先打的'); go(); await p.locator('#save').waitFor(); assert.equal(await p.inputValue('#f-name'), '先打的'); await p.waitForTimeout(200); assert.equal((await u.sb.from('my_cards').select('id')).data.length, 0);
   } finally { await u.drop(); }
+});
+test('審查：甲登入回來的瞬間，乙在別的分頁登入，甲的草稿不能存到乙的帳號', async () => {
+  const sub = 'race-' + randomUUID(), B = await newUser({ name: '乙' }); fake.who = { sub, email: 'race@example.test', name: '甲', email_verified: true };
+  try {
+    const p = await open(null, 375); await p.goto(web.base); await p.waitForTimeout(200); let hit; const seen = new Promise(r => { hit = r; }); let go; const wait = new Promise(r => { go = r; });
+    await p.fill('#f-name', '甲的名字'); await p.fill('#f-mobile', '0911000222'); await p.route('**/api/me', async r => { hit(); await wait; await r.abort().catch(() => {}); }); await p.click('#login'); await seen;
+    // 乙走完整個登入流程，登入碼和編號一起換掉
+    fake.who = { sub: sql(`select google_sub from auth.users where id = '${B.id}'`), email: B.email, name: '乙', email_verified: true }; const q = await p.context().newPage(); await q.goto(web.base + '/auth/login'); await q.locator('#save').waitFor();
+    await p.unroute('**/api/me'); go(); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.locator('#save').waitFor(); await p.waitForTimeout(400);
+    assert.equal(await p.inputValue('#f-name'), '乙'); assert.equal(await p.inputValue('#f-mobile'), ''); assert.equal((await B.sb.from('my_cards').select('id')).data.length, 0);
+  } finally { await B.drop(); sql(`delete from auth.users where google_sub = '${sub}'`); }
+});
+test('審查：第一次確認身分失敗後換人登入，不帶入前一人的輸入', async () => {
+  const B = await newUser({ name: '乙' });
+  try {
+    const p = await open(null, 375); await p.route('**/api/me', r => r.abort()); await p.goto(web.base); await p.waitForTimeout(200); await p.fill('#f-name', '甲的名字'); await p.fill('#f-mobile', '0911000222');
+    await signIn(p.context(), B); await p.unroute('**/api/me'); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.locator('#save').waitFor(); assert.equal(await p.inputValue('#f-name'), '乙'); assert.equal(await p.inputValue('#f-mobile'), '');
+    const g = await open(null, 375); await g.goto(web.base); await g.waitForTimeout(200); await g.fill('#f-name', '甲的名字'); await signIn(g.context(), B); await g.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))); await g.locator('#save').waitFor(); assert.equal(await g.inputValue('#f-name'), '乙', '按上一頁回來要重新確認');
+  } finally { await B.drop(); }
 });

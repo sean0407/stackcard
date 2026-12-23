@@ -21,11 +21,10 @@ if (!SLUG.test(next || '')) next = null;
 function goNext() { const s = next; next = null; try { sessionStorage.removeItem('sc-next'); } catch { /* 同上 */ } edits = 0; location.replace('/c/' + s + '#exchange'); }
 
 /* 還沒登入就先填好的名片，按下登入時暫存在這個分頁；一打開頁面就取出並刪掉，超過十分鐘不用。
-   登入完成帶回同一個編號（d）才算同一個人填的，可以替他存檔；hold 是按頁首「登入」過來的：只帶入內容，不替他存。登入取消或按上一頁只填回首頁；其他情況一律丟掉，免得存到別人的帳號 */
-const back = new URLSearchParams(location.search), kept = (() => { const d = store('sc-draft'); store('sc-draft', null); try { const x = JSON.parse(d); return x && Date.now() - x.at < 6e5 && x.fields ? x : null; } catch { return null; } })();
-let mine = kept && back.get('d') === kept.id ? kept.fields : null;
-const again = kept && !mine && (back.has('error') || performance.getEntriesByType('navigation')[0]?.type === 'back_forward') ? kept.fields : null;
-if (back.has('d')) { back.delete('d'); history.replaceState(null, '', '/' + (back.size ? '?' + back : '') + location.hash); }
+   伺服器說這次登入就是從這張（同一個編號）過來的，才可以替他存檔；hold 是按頁首「登入」過來的：只帶入內容，不替他存。
+   登入取消或按上一頁只填回首頁；其他情況一律丟掉，免得存到別人的帳號 */
+let kept = (() => { const d = store('sc-draft'); store('sc-draft', null); try { const x = JSON.parse(d); return x && Date.now() - x.at < 6e5 && x.fields ? x : null; } catch { return null; } })(), mine = null;
+let again = kept && (/[?&]error=/.test(location.search) || performance.getEntriesByType('navigation')[0]?.type === 'back_forward') ? kept.fields : null;
 let toBox = location.hash === '#box';
 
 /* ---- 畫面 ---- */
@@ -121,12 +120,12 @@ async function load() {
   const { data, error } = await fetchCard();
   if (user !== u) return; // 讀取途中換人或登出
   if (error) return show('error', 'loadFail');
-  const d = mine, own = d || typed; mine = typed = null; if (data && next) return goNext();
+  const d = mine, own = d?.fields || typed; mine = typed = null; if (data && next) return goNext();
   if (data) { show('edit'); adopt(data); flip(true, false); showBox(); if (own) toast('hadCard'); return; }
   card = null; dirty = true; edits = 0; flipped = false; show('edit');
   // 第一次使用：先帶入剛才填的內容，和 Google 帳號的姓名與 Email。Email 可能是私人信箱，預設不公開，由使用者自己打開
   drawForm({ name: u.name || '', email: u.email || '', ...own }, u.email ? ['email'] : []); base = read(); saveState(''); bars();
-  if (d && !kept.hold) save(); // 按「登入，翻面拿 QR code」過來的：直接完成他要的事
+  if (d && !d.hold) save(); // 按「登入，翻面拿 QR code」過來的：直接完成他要的事
 }
 async function save(e) {
   e?.preventDefault(); if (busy) return; if (!user) return startLogin();
@@ -199,33 +198,35 @@ let doubt = false; // 有證據顯示登入的人變了
 async function who() {
   const n = ++whoNo, { data, error } = await call('me');
   if (n !== whoNo) return false;
+  const first = !asked; asked = true;
   if (error) { const home = view === 'home'; if (doubt) session(null); if (!user && !home) show('error', 'offline'); return false; }
-  session(data); return true;
+  session(data, first); return true;
 }
 /* 已經知道換人或登出：先把畫面蓋住再問；問不到就清掉，不留前一個人的資料 */
 function recheck() { doubt = true; document.body.classList.add('veil'); return who(); }
 function authNews(id) { if (id === (user?.id ?? null)) return; asked = true; if (id) return recheck(); session(null); who(); }
-function session(u) {
-  const first = !asked && !doubt; asked = true; doubt = false; document.body.classList.remove('veil');
+function session(u, first) {
+  doubt = false; document.body.classList.remove('veil');
   if (u && u.id === user?.id) return; // 切回分頁時不要重畫，避免清掉輸入
   seen(!!u); if (!u && !user && view === 'home') return;
   typed = first && u && view === 'home' && edits ? read().fields : null;
-  if (user || !u) mine = null; // 登出或換人：先填的內容也不能留
+  mine = !user && u && kept && u.filled === kept.id ? kept : null; kept = null; if (u) again = null; // 對得上才留；登出或換人一律丟掉
   user = u; card = null; base = null; syncLater = false; latest = null; dirty = false; edits = 0; flipped = false; rev++;
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   // 共用電腦：上一位使用者的資料不能留在頁面裡
   for (const i of ['fields', 'qr', 'backName', 'backSeal', 'fullQr', 'fullName', 'copyUrl', 'latest', 'saveState', 'rotErr']) $(i).textContent = '';
   $('open').removeAttribute('href'); $('toast').hidden = true; box.clear(); $('back').classList.remove('stamp');
-  if (user) { load(); box.load(); } else home(first && again);
+  if (user) { load(); box.load(); } else home();
 }
 
-function home(f) { drawForm(f || {}, []); show('home'); grow(); }
+function home() { drawForm(again || {}, []); again = null; show('home'); grow(); }
 
 /* ---- 事件 ---- */
 $('lang').onchange = () => { lang = $('lang').value; pref(lang); applyLang(); };
 $('form').onsubmit = save;
 $('fields').addEventListener('input', e => {
-  grow(e.target.dataset.f ? e.target : null); // 切換公開時格子會變窄，也要重算高度 if (e.target.dataset.f === 'name') $('seal').innerHTML = seal(e.target.value);
+  grow(e.target.dataset.f ? e.target : null); // 切換公開時格子會變窄，也要重算高度
+  if (e.target.dataset.f === 'name') $('seal').innerHTML = seal(e.target.value);
   edits++; dirty = true; fault(); say(''); saveState(''); bars();
 });
 $('fields').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.target.dataset.f && !MULTI.has(e.target.dataset.f)) { e.preventDefault(); const all = [...$('fields').querySelectorAll('textarea')].filter(i => i.offsetParent); (all[all.indexOf(e.target) + 1] || $(user ? 'save' : 'login')).focus(); } }); // 只跳到下一格：存檔就是公開，一定要自己按按鈕
@@ -243,7 +244,7 @@ function go(fields, hold) {
 $('login').onclick = startLogin; $('signIn').onclick = () => go(read().fields, true);
 const say = k => { $('loginErr').textContent = k ? t(k) : ''; $('loginErr').hidden = !k; };
 function loginFail(k = 'loginFail') { $('login').disabled = $('signIn').disabled = false; say(k); $('loginErr').scrollIntoView({ block: 'nearest' }); }
-addEventListener('pageshow', e => { $('login').disabled = $('signIn').disabled = false; if (e.persisted) { store('sc-draft', null); if (user) recheck(); } }); // 按上一頁回來的舊畫面
+addEventListener('pageshow', e => { $('login').disabled = $('signIn').disabled = false; if (e.persisted) { store('sc-draft', null); recheck(); } }); // 按上一頁回來的舊畫面
 $('logout').onclick = async () => { if (dirty && edits && !confirm(t('leave'))) return; const { error } = await call('logout', {}, user?.id); if (error?.message === 'account_changed') return recheck(); if (error) return toast('logoutFail'); whoNo++; edits = 0; session(null); tell({ auth: null }); };
 $('retry').onclick = () => { if (user) return load(); show('loading', 'loading'); who(); };
 $('full').onclick = () => { drawFull(); $('dlgFull').showModal(); };
@@ -261,7 +262,7 @@ document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.clo
 addEventListener('beforeunload', e => { if (user && edits && dirty) e.preventDefault(); });
 
 applyLang();
-if (!seen()) { if (inLine()) toOutside(); home(again); }
+if (!seen()) { if (inLine()) toOutside(); home(); }
 const bad = /[?&]error=/.test(location.search);
 if (await who()) {
   if (bad && !user) loginFail();

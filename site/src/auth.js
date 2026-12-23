@@ -1,6 +1,6 @@
 /* Google 登入（授權碼加 PKCE）。登入碼只放在瀏覽器腳本讀不到的 cookie，資料庫只存雜湊。 */
 export const GOOGLE = { auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token' };
-export const SESSION = '__Host-sc', FLOW = '__Host-oauth';
+export const SESSION = '__Host-sc', FLOW = '__Host-oauth', FILLED = '__Host-draft'; // FILLED：這次登入是從哪一張先填的名片過來的，和登入碼同一次發、同一次換，才不會對到別人
 const attrs = 'Path=/; Secure; HttpOnly; SameSite=Lax';
 export const setCookie = (k, v, age) => `${k}=${v}; ${attrs}; Max-Age=${age}`;
 export const cookie = (req, k) => { const m = (req.headers.get('cookie') || '').split(/;\s*/).find(x => x.startsWith(k + '=')); return m ? m.slice(k.length + 1) : null; };
@@ -18,7 +18,7 @@ export async function login(req, { clientId, google }) {
   const state = rnd(), verifier = rnd(), nonce = rnd();
   const challenge = b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   const q = new URLSearchParams({ client_id: clientId, redirect_uri: new URL('/auth/callback', req.url).href, response_type: 'code', scope: 'openid email profile', state, nonce, code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account' });
-  const d = new URL(req.url).searchParams.get('d') || ''; // 登入前先填的名片的編號（內容不送出）。帶回去才能確認是同一次登入
+  const d = new URL(req.url).searchParams.get('d') || ''; // 登入前先填的名片的編號（內容不送出）
   return go(google.auth + '?' + q, [setCookie(FLOW, [state, verifier, nonce, SLUG.test(next) ? next : '', DRAFT.test(d) ? d : ''].join('.'), 600)]);
 }
 
@@ -41,7 +41,6 @@ export async function callback(req, { clientId, clientSecret, google, run }) {
     if (!r.ok) return fail('token ' + r.status);
     const c = claims((await r.json()).id_token, { clientId, nonce });
     const [[row]] = await run([{ text: 'select app.sign_in($1::text, $2::text, $3::text, $4::text) as t', params: [c.sub, c.email_verified === true ? c.email : '', c.name || '', cookie(req, SESSION)] }]);
-    const back = [SLUG.test(next || '') && 'next=' + next, DRAFT.test(d || '') && 'd=' + d].filter(Boolean).join('&');
-    return go(back ? '/?' + back : '/', [setCookie(FLOW, '', 0), setCookie(SESSION, row.t, 60 * 86400)]);
+    return go(SLUG.test(next || '') ? '/?next=' + next : '/', [setCookie(FLOW, '', 0), setCookie(SESSION, row.t, 60 * 86400), DRAFT.test(d || '') ? setCookie(FILLED, d, 600) : setCookie(FILLED, '', 0)]);
   } catch (e) { return fail(e.message === 'claims' ? 'claims' : 'server ' + (e.code || e.name)); }
 }
