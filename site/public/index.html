@@ -5,84 +5,73 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Stackcard 電子名片</title>
+<meta name="description" content="在名片上直接填姓名、公司和電話，翻面就是 QR code。對方用手機相機一掃，就能存進通訊錄，不用裝 App。">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Stackcard"><meta property="og:title" content="填好這張，翻面就能給人掃"><meta property="og:image" content="/og.png"><meta property="og:description" content="免費電子名片。對方不用裝 App，也不用註冊。">
 <link rel="icon" href="/icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@700&display=swap">
 <link rel="stylesheet" href="/css/site.css">
 </head>
 <body>
 <header class="top">
   <a class="logo" href="/"><img src="/icon.svg" alt="" width="28" height="28">Stackcard</a>
-  <span class="grow"></span>
   <select id="lang" data-ia="langLabel"><option value="zh-Hant">繁體中文</option><option value="en">English</option></select>
+  <button class="btn ghost sm" id="signIn" data-i="signIn" hidden>登入</button>
   <button class="btn ghost sm" id="logout" data-i="logout" hidden></button>
 </header>
-<main id="app">
-  <p class="state" id="state" data-i="loading"></p>
-  <button class="btn ghost" id="retry" data-i="retry" hidden></button>
-  <section id="home" class="home" hidden>
-    <div>
-      <h1 data-i="heroTitle"></h1>
-      <p class="lead" data-i="heroLead"></p>
-      <button class="btn red" id="login" data-i="login"></button>
-      <p class="err" id="loginErr" role="alert" hidden></p>
-    </div>
-    <div id="sample" aria-hidden="true" inert></div>
-  </section>
-  <nav id="tabs" class="tabs" data-ia="tabs" hidden><button id="tabCard" data-i="tabCard"></button><button id="tabBox"><span data-i="tabBox"></span><b id="waitN" hidden></b></button></nav>
-  <section id="edit" hidden>
-    <h1 data-i="editTitle"></h1>
-    <p class="lead" data-i="editLead"></p>
+<main id="app" class="out">
+  <div id="wait0"><p class="state" id="state" data-i="loading"></p><button class="btn ghost" id="retry" data-i="retry" hidden></button></div>
+  <section id="home" class="home" hidden><h1><span data-i="heroA">填好這張，</span> <span data-i="heroB">翻面就能給人掃</span></h1></section>
+  <section id="edit" class="mine" hidden>
+    <h1 class="sr" id="editTitle" data-i="editTitle"></h1>
     <p class="note" id="nextNote" data-i="nextNote" hidden></p>
-    <div class="cols" id="cols">
-      <form id="form" novalidate>
-        <div id="fields" class="fields"></div>
-        <div class="savebar"><button class="btn red" id="save" data-i="save"></button><span id="saveState" role="status"></span></div>
-      </form>
-      <div class="out">
-        <div class="qrpart">
-        <div id="qr" class="qr"></div>
-        <p class="small" id="qrNote"></p>
-        <div class="acts" id="acts" hidden>
-          <button class="btn" id="full" data-i="qrFull"></button>
-          <button class="btn ghost" id="copy" data-i="copy"></button>
-          <button class="btn ghost" id="share" data-i="share"></button>
-          <a class="btn ghost" id="open" target="_blank" rel="noopener" data-i="open"></a>
-          <button class="btn ghost" id="rotate" data-i="rotate"></button>
-        </div>
-        </div>
-        <div class="prev"><h2 data-i="preview"></h2>
-        <div id="preview" class="pub"></div></div>
+    <form id="form" novalidate>
+      <div id="flip" class="flip"><div class="turn">
+        <div id="front" class="card front" tabindex="-1"><div id="fields"></div></div>
+        <div id="back" class="card back" tabindex="-1" inert><span id="backSeal"></span><button type="button" class="qr" id="full" data-ia="qrFull"><span id="qr"></span></button><p id="backName"></p></div>
+      </div></div>
+      <div id="frontBar" class="bar">
+        <p id="saveState" role="status"></p><p class="err" id="loginErr" role="alert" hidden></p>
+        <button class="btn red big" id="save" hidden></button>
+        <button type="button" class="btn red big" id="login" data-i="login" hidden></button>
       </div>
-    </div>
+      <div id="more1" class="chips" role="group" hidden></div>
+      <div id="acts" class="bar" hidden>
+        <button type="button" class="btn ghost big" id="flipBack" data-i="flipBack"></button>
+        <div class="three"><button type="button" class="btn ghost" id="share" data-i="share"></button><button type="button" class="btn ghost" id="copy" data-i="copy"></button><a class="btn ghost" id="open" target="_blank" rel="noopener" data-i="open"></a></div>
+        <button type="button" class="txt" id="rotate" data-i="rotate"></button>
+      </div>
+    </form>
   </section>
-  <section id="box" hidden>
-    <h1 data-i="tabBox"></h1>
+  <section id="box" class="box" hidden>
+    <h2 class="sr" data-i="tabBox"></h2>
     <p class="state" id="boxState"></p><button class="btn ghost" id="boxRetry" data-i="retry" hidden></button>
     <div id="boxBody" hidden>
-      <section id="waitSec"><h2 data-i="wait"></h2><p class="small" data-i="waitNote"></p><p class="err" id="waitFull" data-i="waitFull" hidden></p><ul class="list" id="waitList"></ul></section>
-      <section><h2 data-i="keptTitle"></h2><p class="small" id="keptNone" data-i="keptNone"></p><ul class="list" id="keptList"></ul><button class="btn ghost" id="more" data-i="more" hidden></button></section>
+      <section id="waitSec" class="new"><h3 id="waitN"></h3><p class="err" id="waitFull" data-i="waitFull" hidden></p><ul class="list" id="waitList"></ul></section>
+      <section><input type="search" id="find" data-ia="find" data-ip="find" autocomplete="off" hidden><div id="keptList"></div><p class="none" id="keptNone" role="status"></p><button class="btn ghost" id="more" data-i="more" hidden></button></section>
       <details id="blockSec" hidden><summary id="blockSum"></summary><ul class="list" id="blockList"></ul></details>
     </div>
   </section>
 </main>
-<dialog id="dlgFull" class="full"><div id="fullQr"></div><p id="fullName"></p><button class="btn ghost" data-close data-i="close"></button></dialog>
+<dialog id="dlgFull" class="full" aria-labelledby="fullName"><div id="fullQr"></div><p id="fullName"></p><button class="btn ghost" data-close data-i="close"></button></dialog>
 <dialog id="dlgRotate" aria-labelledby="rt"><h2 id="rt" data-i="rotateTitle"></h2><p data-i="rotateBody"></p><p class="err" id="rotErr" role="alert" hidden></p>
   <div class="row"><button class="btn red" id="rotYes" data-i="rotateYes"></button><button class="btn ghost" data-close data-i="cancel"></button></div></dialog>
 <dialog id="dlgConflict" aria-labelledby="cf"><h2 id="cf" data-i="conflictTitle"></h2><p data-i="conflictBody"></p><div id="latest"></div>
   <div class="row"><button class="btn red" id="useNew" data-i="useNew"></button><button class="btn ghost" id="useMine" data-i="useMine"></button></div></dialog>
 <dialog id="dlgCopy" aria-labelledby="cp"><p id="cp" data-i="copyFail"></p><p class="url" id="copyUrl"></p><button class="btn ghost" data-close data-i="close"></button></dialog>
-<dialog id="dlgContact"><div id="cCard"></div><p class="small" id="cFrom"></p>
-  <div class="acts"><button class="btn red" id="cKeep" data-i="keep"></button><button class="btn red" id="cVcf" data-i="cardSave"></button><button class="btn ghost" id="cDel" data-i="del"></button><button class="btn ghost" id="cBlock" data-i="block"></button><button class="btn ghost" id="cReport" data-i="report"></button></div>
-  <button class="btn ghost" data-close data-i="close"></button></dialog>
+<dialog id="dlgContact" aria-labelledby="cCard"><div id="cCard"></div><p class="small" id="cFrom"></p>
+  <button class="btn red" id="cKeep" data-i="keep"></button>
+  <div class="two"><a class="btn red" id="cCall"></a><button class="btn ghost" id="cVcf" data-i="cardSave"></button></div>
+  <button class="btn ghost" data-close data-i="close"></button>
+  <div class="quiet"><button class="txt" id="cDel" data-i="del"></button><button class="txt" id="cBlock" data-i="block"></button><button class="txt" id="cReport" data-i="report"></button></div></dialog>
 <dialog id="dlgAsk" aria-labelledby="askTitle"><h2 id="askTitle"></h2><p id="askBody"></p><div class="row"><button class="btn red" id="askYes"></button><button class="btn ghost" data-close data-i="cancel"></button></div></dialog>
 <dialog id="dlgReport" aria-labelledby="rpT"><h2 id="rpT" data-i="reportTitle"></h2><form id="repForm" class="stack"><p class="small" data-i="reportNote"></p>
   <label><span data-i="reason"></span><select name="reason"><option value="impersonation" data-i="impersonation"></option><option value="spam" data-i="spam"></option><option value="offensive" data-i="offensive"></option><option value="other" data-i="other"></option></select></label>
   <label><span data-i="detail"></span><textarea name="detail" rows="3" maxlength="500"></textarea></label>
   <div class="row"><button class="btn red" data-i="repSend"></button><button type="button" class="btn ghost" data-close data-i="cancel"></button></div></form></dialog>
 <div id="toast" role="status" hidden></div>
-<script src="/vendor/qrcode.js"></script>
+<script src="/js/fonts.js" async></script>
+<script src="/vendor/qrcode.js" defer></script>
 <script type="module" src="/js/app.js"></script>
 </body>
 </html>

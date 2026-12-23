@@ -2,7 +2,7 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { anon, clearHits, newUser, save, sql } from './helpers.mjs';
-import { browser, fits, LONG, open, signIn } from './page.mjs';
+import { browser, fits, front, LONG, open, signIn } from './page.mjs';
 let web; before(async () => { web = await browser.start(); }); after(() => browser.stop()); beforeEach(clearHits);
 const reply = (slug, fields) => anon.rpc('submit_reply', { p_slug: slug, p_fields: fields, p_key: randomUUID() }).then(r => assert.ifError(r.error));
 const count = async (u, s) => (await u.sb.from('contacts').select('id').eq('status', s)).data.length;
@@ -15,12 +15,12 @@ test('AC4 沒註冊的人回傳名片，本人在待確認收下', async () => {
     await p.click('#rSend'); assert.match(await p.textContent('#rErr'), /姓名/); await p.fill('[name=name]', '訪客小美'); await p.click('#rSend'); assert.match(await p.textContent('#rErr'), /至少填一種/);
     await p.fill('[name=email]', 'abc'); await p.click('#rSend'); assert.match(await p.textContent('#rErr'), /格式/); await p.fill('[name=email]', ''); await p.fill('[name=mobile]', '0922000111');
     await p.route('**/api/submit_reply', async r => { await r.fetch(); await r.abort(); }); await p.click('#rSend'); await p.getByText('沒有送出').waitFor(); assert.equal(await p.inputValue('[name=name]'), '訪客小美');
-    await p.unroute('**/api/submit_reply'); await p.dblclick('#rSend'); await p.getByText('已送出').waitFor(); assert.equal(await count(u, 'pending'), 1, '回應遺失後重送仍是一筆');
+    await p.unroute('**/api/submit_reply'); await p.dblclick('#rSend'); await p.locator('#rT', { hasText: '名片送出了' }).waitFor(); assert.equal(await count(u, 'pending'), 1, '回應遺失後重送仍是一筆');
     assert.ok(!p.reqs.some(x => /\/api\/(me|mine)/.test(x)), '沒註冊的人不多一次往返');
-    const a = await open(u, 375); await a.goto(web.base); await a.locator('#waitN', { hasText: '1' }).waitFor(); await a.click('#tabBox');
-    await a.getByText('訪客小美').click(); await a.getByText('身分未經確認').waitFor(); await a.click('#cKeep'); await a.locator('#keptList', { hasText: '訪客小美' }).waitFor(); assert.ok(await a.locator('#waitSec').isHidden()); assert.equal(await count(u, 'kept'), 1);
-    await a.reload(); await a.locator('#keptList', { hasText: '訪客小美' }).waitFor(); // 重新整理仍停在名片匣
-    await a.getByText('訪客小美').click(); const [d] = await Promise.all([a.waitForEvent('download'), a.click('#cVcf')]); assert.equal(d.suggestedFilename(), 'contact.vcf');
+    const a = await open(u, 375); await a.goto(web.base); await a.locator('#waitN', { hasText: '1' }).waitFor();
+    await a.locator('#waitList .who').click(); await a.getByText('身分未經確認').waitFor(); await a.click('#cKeep'); await a.locator('#keptList', { hasText: '訪客小美' }).waitFor(); assert.ok(await a.locator('#waitSec').isHidden()); assert.equal(await a.getAttribute('#keptList .btn', 'href'), 'tel:0922000111'); await a.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await a.waitForTimeout(500); assert.ok(await a.evaluate(() => document.activeElement.matches('#keptList [data-open]')), '收下後、名單重讀後，鍵盤位置不能不見'); assert.equal(await count(u, 'kept'), 1);
+    await a.reload(); await a.locator('#keptList', { hasText: '訪客小美' }).waitFor();
+    await a.locator('#keptList .who').click(); assert.equal(await a.getAttribute('#cCall', 'href'), 'tel:0922000111'); const [d] = await Promise.all([a.waitForEvent('download'), a.click('#cVcf')]); assert.equal(d.suggestedFilename(), 'contact.vcf');
     await a.click('#dlgContact [data-close]'); await a.click('#logout'); await a.locator('#login').waitFor(); assert.ok(!(await a.locator('body').innerHTML()).includes('訪客小美'), '登出後不能留下名片匣內容'); assert.deepEqual(a.errs, []);
   } finally { await u.drop(); }
 });
@@ -28,7 +28,7 @@ test('AC5 兩個帳號一次確認就互相交換，再按一次不會變兩筆'
   const A = await newUser(), B = await newUser(); const a = (await save(A, { name: '甲方' })).data; const b = (await save(B, { name: '乙方', mobile: '0933444555' }, ['mobile'])).data;
   try {
     const p = await open(B, 375); for (let i = 0; i < 2; i++) { await p.goto(`${web.base}/c/${a.slug}`); await p.click('#reply'); await p.locator('#rMine', { hasText: '乙方' }).waitFor(); assert.ok(!(await p.textContent('#rMine')).includes('0933')); await p.dblclick('#exYes'); await p.getByText('交換完成').waitFor(); }
-    assert.equal(await count(A, 'kept'), 1); assert.equal(await count(B, 'kept'), 1); await p.click('#rBox'); await p.locator('#keptList', { hasText: '甲方' }).waitFor();
+    assert.equal(await count(A, 'kept'), 1); assert.equal(await count(B, 'kept'), 1); await p.click('#rBox'); await p.locator('#keptList', { hasText: '甲方' }).waitFor(); assert.ok(await p.locator('#keptList').isVisible());
     await p.goto(`${web.base}/c/${b.slug}`); await p.click('#reply'); await p.getByText('這是你自己的名片').waitFor(); assert.ok(await p.locator('#exYes').isHidden()); assert.deepEqual(p.errs, []);
   } finally { await A.drop(); await B.drop(); }
 });
@@ -43,9 +43,9 @@ test('從名片頁去登入、做名片，存好後回到原本那張交換', as
 test('AC14 封鎖、解除封鎖、檢舉、刪除', async () => {
   const u = await newUser(); const c = (await save(u, { name: '我' })).data; await reply(c.slug, { name: '騷擾者', line: 'bad' });
   try {
-    const p = await open(u, 375); await p.goto(web.base + '/#box'); await p.getByText('騷擾者').click(); await p.click('#cReport'); await p.selectOption('#repForm select', 'spam'); await p.fill('#repForm textarea', '一直傳'); await p.click('#repForm .red'); await p.getByText('已收到檢舉').waitFor();
+    const p = await open(u, 375); await p.goto(web.base + '/#box'); await p.locator('#waitList .who').click(); await p.click('#cReport'); await p.selectOption('#repForm select', 'spam'); await p.fill('#repForm textarea', '一直傳'); await p.click('#repForm .red'); await p.getByText('已收到檢舉').waitFor();
     await p.click('#cBlock'); await p.click('#askYes'); await p.locator('#blockSum', { hasText: '1' }).waitFor(); await reply(c.slug, { name: '騷擾者二', line: 'BAD' }); assert.equal(await count(u, 'pending'), 0);
-    await p.click('#blockSum'); await p.click('[data-un]'); await p.locator('#blockSec').waitFor({ state: 'hidden' }); await reply(c.slug, { name: '騷擾者三', line: 'bad' }); await p.click('#tabBox'); await p.click('[data-del]'); await p.click('#askYes'); await p.getByText('已刪除').waitFor(); assert.equal(await count(u, 'pending'), 0);
+    await p.click('#blockSum'); await p.click('[data-un]'); await p.locator('#blockSec').waitFor({ state: 'hidden' }); await reply(c.slug, { name: '騷擾者三', line: 'bad' }); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.locator('#waitList .who').click(); await p.click('#cDel'); await p.click('#askYes'); await p.getByText('已刪除').waitFor(); assert.equal(await count(u, 'pending'), 0);
     const g = await open(null, 375); await g.goto(`${web.base}/c/${c.slug}`); await g.click('#report'); await g.click('#repSend'); await g.locator('#repDone').waitFor(); assert.deepEqual([...p.errs, ...g.errs], []);
   } finally { await u.drop(); }
 });
@@ -85,7 +85,7 @@ test('主站：別的分頁換帳號或登出後，切回來要換成新的人�
   const A = await newUser(), B = await newUser(); await save(A, { name: '帳號甲' }); await save(B, { name: '帳號乙' });
   try {
     const p = await open(A, 375); await p.goto(web.base); await p.locator('#qr svg').waitFor(); await signIn(p.context(), B);
-    await p.fill('#f-title', '甲的職稱'); await p.click('#save'); await p.waitForFunction(() => document.getElementById('f-name')?.value === '帳號乙'); // 存檔被拒絕，畫面換成乙
+    await front(p); await p.fill('#f-title', '甲的職稱'); await p.click('#save'); await p.waitForFunction(() => document.getElementById('f-name')?.value === '帳號乙'); // 存檔被拒絕，畫面換成乙
     assert.deepEqual((await B.sb.from('my_cards').select('fields').single()).data.fields, { name: '帳號乙' });
     const q = await p.context().newPage(); await q.goto(web.base); await q.locator('#qr svg').waitFor(); await q.click('#logout'); await p.locator('#login').waitFor(); assert.ok(!(await p.locator('body').innerHTML()).includes('帳號乙'));
   } finally { await A.drop(); await B.drop(); }
@@ -105,12 +105,12 @@ test('審查：別處登出或換人後，就算連不上伺服器也不留私�
   const A = await newUser(), B = await newUser(); const a = (await save(A, { name: '帳號甲' })).data; await save(B, { name: '帳號乙' });
   const gone = p => p.waitForFunction(() => !document.body.innerHTML.includes('帳號甲') && !document.getElementById('retry').hidden && getComputedStyle(document.body).visibility === 'visible');
   try {
-    let p = await open(A, 375); await p.goto(web.base); await p.locator('#qr svg').waitFor(); await p.fill('#f-title', '打到一半');
+    let p = await open(A, 375); await p.goto(web.base); await p.locator('#qr svg').waitFor(); await front(p); await p.fill('#f-title', '打到一半');
     await p.route('**/api/me', r => r.abort()); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForTimeout(300); assert.equal(await p.inputValue('#f-title'), '打到一半');
     const q = await p.context().newPage(); await q.goto(web.base); await q.locator('#qr svg').waitFor(); assert.equal(await p.inputValue('#f-title'), '打到一半', '同一個人在別的分頁打開不影響');
     await signIn(p.context(), B); await p.click('#save'); await gone(p);
     p = await open(A, 375); await p.goto(web.base); await p.locator('#qr svg').waitFor(); await p.route('**/api/me', r => r.abort());
-    const o = await p.context().newPage(); await o.goto(web.base); await o.locator('#qr svg').waitFor(); await o.click('#logout'); await gone(p); assert.ok(a.id);
+    const o = await p.context().newPage(); await o.goto(web.base); await o.locator('#qr svg').waitFor(); await o.click('#logout'); await p.waitForFunction(() => !document.body.innerHTML.includes('帳號甲') && document.getElementById('login').checkVisibility({ visibilityProperty: true })); assert.ok(a.id); // 確定登出了就直接回首頁
   } finally { await A.drop(); await B.drop(); }
 });
 test('審查：畫面還是甲、瀏覽器已換成乙時按登出，不會把乙登出', async () => {
@@ -129,5 +129,25 @@ test('複審：超過 500 張、同一時間建立的名片，翻頁與重讀都
     for (let k = 100; k < 730; k += 100) { await n(k); await p.click('#more'); } await n(730); assert.ok(await p.locator('#more').isHidden());
     sql(`insert into public.contacts (owner,status,fields,created_at) values ('${u.id}','kept','{"name":"新的"}',now()+interval '1 second')`); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.locator('#keptList', { hasText: '新的' }).waitFor();
     assert.equal(await p.evaluate(() => new Set([...document.querySelectorAll('#keptList [data-open]')].map(e => e.dataset.open)).size), 730); assert.ok(await p.locator('#more').isVisible());
+  } finally { await u.drop(); }
+});
+
+test('名片匣搜尋：姓名、公司、電話都找得到，包含還沒讀進畫面的；登出後清空', async () => {
+  const u = await newUser(); await save(u, { name: 'n' });
+  try {
+    sql(`insert into public.contacts (owner,status,fields,created_at) select '${u.id}','kept',jsonb_build_object('name','客戶'||i,'company','Company '||i,'mobile','0911-'||lpad(i::text,3,'0')||'-000'),now()-i*interval '1 minute' from generate_series(1,230) i`);
+    const p = await open(u, 375); await p.goto(web.base); const only = s => p.waitForFunction(s => { const l = [...document.querySelectorAll('#keptList li')]; return l.length === 1 && l[0].textContent.includes(s); }, s);
+    await p.locator('#keptList li').nth(99).waitFor(); await p.fill('#find', '客戶229'); await only('客戶229'); await p.fill('#find', 'ＣＯＭＰＡＮＹ 228'); await only('客戶228'); await p.fill('#find', '0911227'); await only('客戶227');
+    await p.fill('#find', '<b>沒有'); await p.getByText('找不到「<b>沒有」').waitFor(); await p.fill('#find', ''); await p.waitForFunction(() => document.querySelectorAll('#keptList li').length === 230);
+    await p.fill('#find', '客戶1'); await p.click('#logout'); await p.locator('#login').waitFor(); assert.equal(await p.evaluate(() => document.getElementById('find').value + document.getElementById('keptList').innerHTML + document.getElementById('cCall').outerHTML.includes('tel:')), 'false'); assert.deepEqual(p.errs, []);
+  } finally { await u.drop(); }
+});
+test('貼連結時的預覽只用公開的欄位；送出後重開是一張新的空白名片', async () => {
+  const u = await newUser(); const c = (await save(u, { name: '王"老闆', title: '祕密職稱', company: '公開公司', mobile: '0911999888' }, ['title', 'mobile'])).data;
+  try {
+    const h = await (await fetch(`${web.base}/c/${c.slug}`)).text(), head = h.split('<body')[0]; assert.match(head, /og:title" content="[^"]*王&quot;老闆/); assert.match(head, /og:description" content="公開公司"/); assert.match(head, /noindex/); assert.ok(!h.includes('祕密職稱') && !h.includes('0911999888'));
+    assert.equal((await fetch(web.base + '/og.png')).headers.get('content-type'), 'image/png');
+    const p = await open(null, 375); await p.goto(`${web.base}/c/${c.slug}`); await p.click('#reply'); await p.fill('[name=name]', '小美'); await p.fill('[name=line]', 'mei'); await p.click('#rSend'); await p.locator('#rDone').waitFor(); await p.click('#dlgReply [data-close]');
+    await p.click('#reply'); assert.ok(await p.locator('#rDone').isHidden()); assert.equal(await p.inputValue('[name=name]'), ''); assert.match(await p.textContent('#rT'), /把你的名片給/); assert.deepEqual(p.errs, []);
   } finally { await u.drop(); }
 });

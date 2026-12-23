@@ -11,6 +11,8 @@
 | `src/auth.js` | Google 登入與登入狀態 |
 | `src/card.js` | 公開名片頁 `/c/<連結碼>` 與聯絡人檔 `.vcf` |
 | `db/` | 資料表與權限規則，`db/rollback/` 是對應的回滾 |
+| `dev/` | 元件總覽，本機開 `/_dev/`，不會部署 |
+| `scripts/og.mjs` | 重做貼連結時的預覽圖 `public/og.png` |
 | `scripts/dev.mjs` | 本機伺服器，跑同一份 `src/app.js`，Google 用假的替代 |
 
 ## 測試與本機執行

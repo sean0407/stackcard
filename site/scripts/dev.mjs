@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { handle } from '../src/app.js';
 import { SECURITY } from '../src/headers.js';
 import { runner, up } from './pg.mjs';
-const pub = fileURLToPath(new URL('../public', import.meta.url));
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+const pub = fileURLToPath(new URL('../public', import.meta.url)), dev = fileURLToPath(new URL('../dev', import.meta.url)); // dev：元件總覽，只有本機看得到，不會部署
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' };
 /* 假 Google：同意畫面直接帶回授權碼。who 可由測試改成別人，tamper 可改壞回傳內容 */
 export const fake = { who: { sub: 'dev-user', email: 'dev@example.test', name: '本機測試', email_verified: true }, tamper: x => x };
 const codes = new Map(), enc = o => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -32,8 +32,8 @@ export async function start(port = 3000) {
       r = u.pathname.startsWith('/_google/') ? await google(q, u)
         : await handle(q, { run, ip: req.socket.remoteAddress, clientId: 'dev-client', clientSecret: 'dev-secret', google: { auth: base + '/_google/auth', token: base + '/_google/token' } });
       if (!r) {
-        const f = normalize(join(pub, u.pathname === '/' ? 'index.html' : u.pathname));
-        const b = f.startsWith(pub + '/') && await readFile(f).catch(() => null);
+        const root = u.pathname.startsWith('/_dev/') ? dev : pub, f = normalize(join(root, u.pathname.replace(/^\/_dev\//, '/').replace(/\/$/, '/index.html')));
+        const b = f.startsWith(root + '/') && await readFile(f).catch(() => null);
         r = new Response(b || 'Not found', { status: b ? 200 : 404, headers: { ...SECURITY, 'Content-Type': b ? MIME[extname(f)] || 'application/octet-stream' : 'text/plain' } });
       }
     } catch (e) { console.error(e); r = new Response('error', { status: 500 }); }

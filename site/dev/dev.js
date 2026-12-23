@@ -1,0 +1,14 @@
+import { cardHTML, seal } from '/js/shared.js';
+const f = (n, h, w) => `<figure${w ? ' class="w"' : ''}><figcaption>${n}</figcaption>${h}</figure>`, sec = (n, h) => `<section><h2>${n}</h2><div class="g">${h}</div></section>`;
+const btn = c => f('一般', `<button class="btn ${c}">儲存</button>`) + f('按下', `<button class="btn ${c} is-press">儲存</button>`) + f('鍵盤選到', `<button class="btn ${c} is-focus">儲存</button>`) + f('停用／處理中', `<button class="btn ${c}" disabled>儲存</button>`);
+const fld = (v, bad, hide, head) => `<div class="fld${head ? ' f-name' : ''}"><label${head ? ' class="sr"' : ''}>${head ? '姓名' : 'Email'}</label><textarea rows="1" aria-label="範例" placeholder="${head ? '你的姓名' : ' '}"${bad ? ' aria-invalid="true"' : ''}>${v}</textarea>${head ? '' : `<label class="eye"><input type="checkbox" aria-label="公開 Email"${hide ? '' : ' checked'}><i></i><span>不公開</span></label>`}</div>`;
+const c = { name: '林雅文', title: '業務經理', company: '晨光設計有限公司', mobile: '0900-000-000', email: 'hello@example.com' };
+const li = (n, s, b) => `<li>${seal(n)}<button class="who"><b>${n}</b><span>${s}</span></button>${b}</li>`;
+document.getElementById('kit').innerHTML =
+  sec('主要按鈕（一個畫面一顆）', btn('red')) + sec('深色按鈕', btn('')) + sec('次要按鈕', btn('ghost')) + sec('小按鈕與文字按鈕', f('小', '<button class="btn sm">收下</button>') + f('小，次要', '<button class="btn ghost sm">撥號</button>') + f('文字', '<button class="txt">換一個</button>'))
+  + sec('名片', f('完整', cardHTML(c, 'zh-Hant', 'h3'), 1) + f('只有姓名', cardHTML({ name: 'Daniel Smith' }, 'zh-Hant', 'h3'), 1))
+  + sec('在名片上填', f('空白', `<div class="card front"><span>${seal('')}</span><div class="head">${fld('', 0, 0, 1)}</div><div class="lines">${fld('')}</div></div>`, 1) + f('有錯、不公開', `<div class="card front"><span>${seal('林')}</span><div class="head">${fld('林雅文', 0, 0, 1)}</div><div class="lines">${fld('打錯的信箱', 1)}${fld('hello@example.com', 0, 1)}</div></div>`, 1))
+  + sec('一般輸入框', f('空白', '<input placeholder="找姓名、公司或電話" aria-label="搜尋">', 1) + f('選單', '<select aria-label="原因"><option>騷擾或廣告</option></select>', 1))
+  + sec('名片列', f('新名片', `<div class="new"><h3>有 1 張新名片</h3><ul class="list">${li('黃志明', '採購主任 · 東昇展覽', '<button class="btn sm">收下</button>')}</ul></div>`, 1) + f('已收下', `<div><h3 class="day">今天</h3><ul class="list">${li('吳佩珊', '行銷專員 · 海岸咖啡', '<a class="btn ghost sm" href="tel:0900000000">撥號</a>')}</ul></div>`, 1) + f('空白', '<div><input hidden id="find"><div></div><p class="none">對方回傳的名片會放在這裡</p></div>', 1))
+  + sec('訊息', f('錯誤', '<p class="err">Email 格式好像不對，請再看一次。</p>') + f('提示', '<p class="note">名片存好後，會帶你回去交換。</p>') + f('讀取中', '<p class="state">讀取中…</p>') + f('短訊息', '<div id="toast">已儲存</div>') + f('視窗', '<button class="btn ghost" id="pop">打開視窗</button>'));
+const d = document.getElementById('dlg'); document.getElementById('pop').onclick = () => d.showModal(); document.getElementById('shut').onclick = () => d.close();
