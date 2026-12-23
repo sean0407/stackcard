@@ -240,3 +240,12 @@ test('審查：第一次確認身分失敗後換人登入，不帶入前一人�
     const g = await open(null, 375); await g.goto(web.base); await g.waitForTimeout(200); await g.fill('#f-name', '甲的名字'); await signIn(g.context(), B); await g.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))); await g.locator('#save').waitFor(); assert.equal(await g.inputValue('#f-name'), '乙', '按上一頁回來要重新確認');
   } finally { await B.drop(); }
 });
+test('審查：第一次確認還沒回來就換人、或上一頁回來時連不上，都不留前一人的輸入', async () => {
+  const B = await newUser({ name: '乙' });
+  try {
+    const p = await open(null, 375); let n = 0; await p.route('**/api/me', async r => { if (!n++) { await new Promise(f => setTimeout(f, 1500)); return r.abort().catch(() => {}); } await r.continue(); });
+    await p.goto(web.base); await p.fill('#f-name', '甲的名字'); await signIn(p.context(), B); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.locator('#save').waitFor(); assert.equal(await p.inputValue('#f-name'), '乙');
+    const g = await open(null, 375); await g.goto(web.base); await g.waitForTimeout(200); await g.fill('#f-name', '甲的名字'); await g.route('**/api/me', r => r.abort()); await g.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await g.waitForFunction(() => document.getElementById('f-name')?.value === '' && getComputedStyle(document.body).visibility === 'visible'); assert.ok(await g.locator('#login').isVisible());
+  } finally { await B.drop(); }
+});

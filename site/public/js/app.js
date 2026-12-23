@@ -198,8 +198,8 @@ let doubt = false; // 有證據顯示登入的人變了
 async function who() {
   const n = ++whoNo, { data, error } = await call('me');
   if (n !== whoNo) return false;
-  const first = !asked; asked = true;
-  if (error) { const home = view === 'home'; if (doubt) session(null); if (!user && !home) show('error', 'offline'); return false; }
+  const first = n === 1 && !asked; asked = true; // 只有打開頁面的第一次詢問算數
+  if (error) { const was = view === 'home'; if (doubt) { session(null); if (was) { edits = 0; $('fields').textContent = ''; home(); } } if (!user && !was) show('error', 'offline'); return false; }
   session(data, first); return true;
 }
 /* 已經知道換人或登出：先把畫面蓋住再問；問不到就清掉，不留前一個人的資料 */
