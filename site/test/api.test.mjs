@@ -21,6 +21,7 @@ test('Google 登入：cookie 設定正確，資料庫不存登入碼原文，換
   const sub = 'g-' + randomUUID(); fake.who = { sub, email: 'one@example.test', name: '登入測試', email_verified: true };
   const { res } = await login(); assert.equal(res.headers.get('location'), '/');
   const raw = res.headers.getSetCookie().find(c => c.startsWith('__Host-sc=')); for (const x of ['Path=/', 'Secure', 'HttpOnly', 'SameSite=Lax']) assert.ok(raw.includes(x), x);
+  assert.match(res.headers.getSetCookie().find(c => c.startsWith('__Host-draft=')), /Max-Age=0/, '沒有先填名片時，舊的編號要一起清掉');
   const t = jar(res)['__Host-sc'], me = (await (await post('me', {}, by(t))).json()).data; assert.deepEqual([me.email, me.name], ['one@example.test', '登入測試']);
   assert.equal(sql(`select count(*) from auth.sessions where token_hash::text like '%${t}%'`), '0');
   fake.who.email = 'two@example.test'; const t2 = jar((await login(t)).res)['__Host-sc'], m2 = (await (await post('me', {}, by(t2))).json()).data;

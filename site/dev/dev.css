@@ -1,0 +1,2 @@
+.kit{max-width:960px;margin:0 auto;padding:32px 16px 80px}.kit h2{margin:48px 0 16px}.kit .g{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}.kit figure{margin:0;display:grid;gap:6px;justify-items:start}.kit figcaption{font-size:13px;color:var(--mute)}.kit .w{width:min(400px,100%)}.kit .w>div,.kit .w>ul,.kit .w>article{width:100%}.kit #toast{position:static;transform:none;animation:none}.kit .flip{width:100%}
+.kit .is-press{transform:scale(.975)}.kit .is-focus{outline:3px solid var(--acc);outline-offset:2px}

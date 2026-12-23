@@ -75,7 +75,7 @@ test('名片內容不能夾帶程式或危險連結', async () => {
   const X = { name: '<img src=x onerror=alert(1)>', website: 'javascript:alert(1)', email: 'a@b.c?bcc=z@z.z', bio: 'a\rTEL:999\r\nEND:VCARD', line: '"><script>1</script>' };
   const { data } = await save(B, X);
   const h = await (await get('/c/' + data.slug)).text();
-  assert.deepEqual(h.match(/<script[^>]*>/g), ['<script type="module" src="/js/reply.js">']); // 只有自己的一支
+  assert.deepEqual(h.match(/<script[^>]*>/g), ['<script src="/js/fonts.js" async>', '<script type="module" src="/js/reply.js">']); // 只有自己的一支
   assert.ok(!/<img src=x|href="javascript|href="mailto/.test(h));
   const v = await (await get('/c/' + data.slug + '.vcf')).text();
   assert.ok(!/[\r\n]TEL:999/.test(v)); assert.equal(v.match(/END:VCARD(\r\n)?$/g).length, 1); assert.ok(!/\r(?!\n)/.test(v));

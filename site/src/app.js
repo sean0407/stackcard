@@ -1,6 +1,6 @@
 /* 網站的伺服器部分。正式環境（worker.js）與本機（scripts/dev.mjs）跑同一份。 */
 import { OPS, act } from './api.js';
-import { GOOGLE, SESSION, callback, cookie, login, setCookie } from './auth.js';
+import { FILLED, GOOGLE, SESSION, callback, cookie, login, setCookie } from './auth.js';
 import { cardPage } from './card.js';
 import { SECURITY } from './headers.js';
 
@@ -32,7 +32,8 @@ async function api(req, u, c) {
   const raw = await text(req); if (raw === null) return json(413, { error: 'bad_input' });
   let body; try { body = JSON.parse(raw); } catch { /* 下面一起擋 */ }
   if (!body || typeof body !== 'object' || Array.isArray(body) || (as && !UUID.test(as))) return json(400, { error: 'bad_input' });
-  return json(200, { data: await act(c.run, name, body, { token, ip: c.ip, expect: as }) });
+  const data = await act(c.run, name, body, { token, ip: c.ip, expect: as });
+  return json(200, { data: name === 'me' && data ? { ...data, filled: cookie(req, FILLED) } : data });
 }
 
 /* 資料庫自己寫的錯誤代號可以給前端；其他錯誤可能帶出整列資料，一律不給 */
