@@ -8,6 +8,7 @@ const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, 
 const rnd = () => b64(crypto.getRandomValues(new Uint8Array(32)));
 const go = (to, cookies) => { const h = new Headers({ Location: to, 'Cache-Control': 'no-store' }); cookies.forEach(c => h.append('Set-Cookie', c)); return new Response(null, { status: 302, headers: h }); };
 const SLUG = /^[A-Za-z0-9_-]{16}$/;
+const DRAFT = /^[0-9a-f-]{36}$/;
 /* mine：確定是目前這次登入才清掉流程 cookie；別的分頁的舊回應不能打斷正在進行的登入 */
 const fail = (why, mine = true) => { console.warn('login', why); return go('/?error=login', mine ? [setCookie(FLOW, '', 0)] : []); };
 
@@ -17,7 +18,8 @@ export async function login(req, { clientId, google }) {
   const state = rnd(), verifier = rnd(), nonce = rnd();
   const challenge = b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   const q = new URLSearchParams({ client_id: clientId, redirect_uri: new URL('/auth/callback', req.url).href, response_type: 'code', scope: 'openid email profile', state, nonce, code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account' });
-  return go(google.auth + '?' + q, [setCookie(FLOW, [state, verifier, nonce, SLUG.test(next) ? next : ''].join('.'), 600)]);
+  const d = new URL(req.url).searchParams.get('d') || ''; // 登入前先填的名片的編號（內容不送出）。帶回去才能確認是同一次登入
+  return go(google.auth + '?' + q, [setCookie(FLOW, [state, verifier, nonce, SLUG.test(next) ? next : '', DRAFT.test(d) ? d : ''].join('.'), 600)]);
 }
 
 /* 權杖是伺服器自己用 https 向 Google 換來的，依 OpenID Connect Core 3.1.3.7 可以不驗簽章，但發行者、對象、時效、nonce 都要對。 */
@@ -29,7 +31,7 @@ export function claims(idToken, { clientId, nonce, now = Date.now() / 1000 }) {
 }
 
 export async function callback(req, { clientId, clientSecret, google, run }) {
-  const u = new URL(req.url), [state, verifier, nonce, next] = (cookie(req, FLOW) || '').split('.');
+  const u = new URL(req.url), [state, verifier, nonce, next, d] = (cookie(req, FLOW) || '').split('.');
   const code = u.searchParams.get('code');
   if (!state || u.searchParams.get('state') !== state) return fail('state', false);
   if (!code) return fail('cancelled');
@@ -39,6 +41,7 @@ export async function callback(req, { clientId, clientSecret, google, run }) {
     if (!r.ok) return fail('token ' + r.status);
     const c = claims((await r.json()).id_token, { clientId, nonce });
     const [[row]] = await run([{ text: 'select app.sign_in($1::text, $2::text, $3::text, $4::text) as t', params: [c.sub, c.email_verified === true ? c.email : '', c.name || '', cookie(req, SESSION)] }]);
-    return go(SLUG.test(next || '') ? '/?next=' + next : '/', [setCookie(FLOW, '', 0), setCookie(SESSION, row.t, 60 * 86400)]);
+    const back = [SLUG.test(next || '') && 'next=' + next, DRAFT.test(d || '') && 'd=' + d].filter(Boolean).join('&');
+    return go(back ? '/?' + back : '/', [setCookie(FLOW, '', 0), setCookie(SESSION, row.t, 60 * 86400)]);
   } catch (e) { return fail(e.message === 'claims' ? 'claims' : 'server ' + (e.code || e.name)); }
 }

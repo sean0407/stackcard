@@ -151,3 +151,20 @@ test('貼連結時的預覽只用公開的欄位；送出後重開是一張新�
     await p.click('#reply'); assert.ok(await p.locator('#rDone').isHidden()); assert.equal(await p.inputValue('[name=name]'), ''); assert.match(await p.textContent('#rT'), /把你的名片給/); assert.deepEqual(p.errs, []);
   } finally { await u.drop(); }
 });
+test('審查：搜尋還沒讀完不說找不到，讀到一半斷線要能重試；電話只比對電話', async () => {
+  const u = await newUser(); await save(u, { name: 'n' });
+  try {
+    sql(`insert into public.contacts (owner,status,fields,created_at) select '${u.id}','kept',jsonb_build_object('name','客戶'||i,'mobile','0911-222-333','phone','02-1234-5678'),now()-i*interval '1 minute' from generate_series(1,150) i`);
+    const p = await open(u, 375); await p.goto(web.base); await p.locator('#keptList li').nth(99).waitFor(); await p.waitForTimeout(200); let go; const wait = new Promise(r => { go = r; }); await p.route('**/api/contacts', async r => { await wait; await r.abort(); });
+    await p.fill('#find', '客戶150'); await p.waitForTimeout(100); assert.ok(!(await p.textContent('#keptNone')).includes('找不到')); go(); await p.getByText('讀不到名片匣').waitFor();
+    await p.unroute('**/api/contacts'); await p.locator('#more', { hasText: '重試' }).click(); await p.waitForFunction(() => document.querySelectorAll('#keptList li').length === 1);
+    await p.fill('#find', '33302'); await p.getByText('找不到「33302」').waitFor(); await p.fill('#find', '222333'); await p.waitForFunction(() => document.querySelectorAll('#keptList li').length === 150);
+  } finally { await u.drop(); }
+});
+test('審查：回傳表單在換人後，姓名印章也要清掉', async () => {
+  const A = await newUser(), C = await newUser(); const c = (await save(C, { name: '對象' })).data;
+  try {
+    const p = await open(A, 375); await p.goto(`${web.base}/c/${c.slug}`); await p.click('#reply'); await p.fill('[name=name]', '歐陽'); assert.equal(await p.textContent('#rSeal'), '歐');
+    await p.context().clearCookies(); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForFunction(() => !document.getElementById('rSeal').textContent && !document.querySelector('[name=name]').value);
+  } finally { await A.drop(); await C.drop(); }
+});

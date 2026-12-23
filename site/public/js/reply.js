@@ -1,15 +1,10 @@
 /* 公開名片頁：回傳自己的名片、和有帳號的人交換、檢舉。名片本體由伺服器畫好，這支檔案慢一點載入也不影響看名片。 */
 import { call } from './api.js';
-import { cardHTML, esc, mail, seal, tel, tr } from './shared.js';
+import { cardHTML, esc, mail, seal, tel, tr, uuid } from './shared.js';
 const $ = id => document.getElementById(id), lang = document.documentElement.lang, t = (k, v) => tr(lang, k, v);
 const { slug, name } = document.body.dataset;
 let key = null, me = null, mine = null, sending = false, asked = 0, stale = false;
 
-const uuid = () => { // 舊手機沒有 crypto.randomUUID
-  if (crypto.randomUUID) return crypto.randomUUID();
-  const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
-  return [...b].map((x, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + x.toString(16).padStart(2, '0')).join('');
-};
 const rpc = async (fn, body) => { const { data, error } = await call(fn, body, me); if (['account_changed', 'signed_out'].includes(error?.message)) { me = null; mine = null; stale = true; $('rMine').textContent = ''; } if (error) throw error; if (data !== 'ok') throw new Error(data || 'empty'); };
 const why = e => t({ rate_limited: 'tooMany', no_card: 'linkGone', cannot_exchange: 'cannotExchange', account_changed: 'exAccount', signed_out: 'exAccount', no_own_card: 'exAccount', own_card: 'ownCard' }[e.message] || 'sendFail');
 const say = (el, s) => { el.textContent = s; el.hidden = !s; };
@@ -37,7 +32,7 @@ async function account() {
 /* 換人或登出後，前一個人的名片與輸入都不能留在頁面裡 */
 function forget() {
   if (!me) return;
-  me = null; mine = null; key = null; $('rMine').textContent = ''; $('rForm').reset();
+  me = null; mine = null; key = null; $('rMine').textContent = $('rSeal').textContent = ''; $('rForm').reset(); say($('rErr'), ''); fault();
   if (!$('rEx').hidden || !$('rDone').hidden) $('dlgReply').close();
   $('rEx').hidden = $('rDone').hidden = true;
 }

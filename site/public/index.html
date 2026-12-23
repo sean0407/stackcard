@@ -27,8 +27,8 @@
     <p class="note" id="nextNote" data-i="nextNote" hidden></p>
     <form id="form" novalidate>
       <div id="flip" class="flip"><div class="turn">
-        <div id="front" class="card front" tabindex="-1"><div id="fields"></div></div>
-        <div id="back" class="card back" tabindex="-1" inert><span id="backSeal"></span><button type="button" class="qr" id="full" data-ia="qrFull"><span id="qr"></span></button><p id="backName"></p></div>
+        <div id="front" class="card front" tabindex="-1" role="group" data-ia="editTitle"><div id="fields"></div></div>
+        <div id="back" class="card back" tabindex="-1" role="group" data-ia="faceBack" inert><span id="backSeal"></span><button type="button" class="qr" id="full" data-ia="qrFull"><span id="qr"></span></button><p id="backName"></p></div>
       </div></div>
       <div id="frontBar" class="bar">
         <p id="saveState" role="status"></p><p class="err" id="loginErr" role="alert" hidden></p>

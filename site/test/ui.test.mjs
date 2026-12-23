@@ -149,11 +149,51 @@ test('沒登入先填名片：登入後直接存好並翻到 QR code，暫存用
     assert.equal(await q.inputValue('#f-name'), '先填的人'); assert.equal(await q.evaluate(() => sessionStorage.length), 0);
   } finally { sql(`delete from auth.users where google_sub = '${sub}'`); }
 });
-test('登入取消後，剛才填的內容還在；放太久或按「登入」就不用', async () => {
+test('登入取消後，剛才填的內容還在；放太久、不是同一次登入都不用', async () => {
   const p = await open(null, 375); await p.route('**/auth/login*', r => r.fulfill({ status: 302, headers: { location: '/?error=access_denied' } }));
   await p.goto(web.base); await p.fill('#f-name', '取消的人'); await p.click('#login'); await p.getByText('登入沒有完成').waitFor(); assert.equal(await p.inputValue('#f-name'), '取消的人');
-  await p.click('#signIn'); await p.waitForURL(/error=|\/$/); await p.getByText('登入沒有完成').waitFor(); assert.equal(await p.inputValue('#f-name'), '');
-  await p.evaluate(() => sessionStorage.setItem('sc-draft', JSON.stringify({ at: Date.now() - 7e5, fields: { name: '很久以前' } }))); await p.goto(web.base); assert.equal(await p.inputValue('#f-name'), '');
+  const put = (at, url) => p.evaluate(at => sessionStorage.setItem('sc-draft', JSON.stringify({ id: '11111111-1111-4111-8111-111111111111', at, fields: { name: '別人' } })), at).then(() => p.goto(web.base + url));
+  await put(Date.now() - 7e5, '/?error=x'); await p.getByText('登入沒有完成').waitFor(); assert.equal(await p.inputValue('#f-name'), '');
+  await put(Date.now(), '/?lang=x'); assert.equal(await p.inputValue('#f-name'), ''); assert.equal(await p.evaluate(() => sessionStorage.getItem('sc-draft')), null);
+});
+test('按頁首「登入」：帶入剛填的內容，但不替他公開', async () => {
+  const sub = 'hold-' + randomUUID(); fake.who = { sub, email: 'hold@example.test', name: 'Google 名字', email_verified: true };
+  try {
+    const p = await open(null, 375); await p.goto(web.base); await p.fill('#f-mobile', '0911222333'); await p.click('#signIn'); await p.locator('#save').waitFor();
+    assert.equal(await p.inputValue('#f-mobile'), '0911222333'); assert.equal(await p.inputValue('#f-name'), 'Google 名字'); await p.waitForTimeout(300); assert.equal(sql(`select count(*) from public.my_cards c join auth.users u on u.id = c.owner where google_sub = '${sub}'`), '0');
+  } finally { sql(`delete from auth.users where google_sub = '${sub}'`); }
+});
+test('審查：甲填到一半沒完成登入，乙在別的分頁登入，甲的內容不能出現在乙的帳號', async () => {
+  const B = await newUser({ name: '乙' });
+  try {
+    for (const press of [true, false]) {
+      const p = await open(null, 375); await p.route('**/auth/login*', r => r.fulfill({ status: 204 })); await p.goto(web.base); await p.waitForTimeout(200); await p.fill('#f-name', '甲的名字'); await p.fill('#f-mobile', '0911000222'); if (press) await p.click('#login');
+      await signIn(p.context(), B); const q = await p.context().newPage(); await q.goto(web.base); await q.locator('#save').waitFor(); await p.locator('#save').waitFor(); await p.waitForTimeout(300);
+      assert.equal(await p.inputValue('#f-name'), '乙'); assert.equal(await p.inputValue('#f-mobile'), ''); assert.equal((await B.sb.from('my_cards').select('id')).data.length, 0); await p.context().close(); }
+  } finally { await B.drop(); }
+});
+test('審查：登入後名片讀不到就登出，先填的內容不留在首頁', async () => {
+  const sub = 'gone-' + randomUUID(); fake.who = { sub, email: 'gone@example.test', name: 'G', email_verified: true };
+  try {
+    const p = await open(null, 375); await p.route('**/api/my_card', r => r.abort()); await p.goto(web.base); await p.fill('#f-name', '共用電腦'); await p.fill('#f-mobile', '0911000222'); await p.click('#login'); await p.locator('#retry').waitFor();
+    await p.click('#logout'); await p.locator('#login').waitFor(); assert.equal(await p.inputValue('#f-name') + await p.inputValue('#f-mobile'), ''); assert.equal(await p.evaluate(() => sessionStorage.getItem('sc-draft')), null);
+  } finally { sql(`delete from auth.users where google_sub = '${sub}'`); }
+});
+test('審查：按 Enter 只跳到下一格，不會公開', async () => {
+  const u = await newUser(); await save(u, { name: 'n' });
+  try {
+    const p = await open(u, 375); await p.goto(web.base); await front(p); await p.fill('#f-title', '還沒要公開'); await p.press('#f-title', 'Enter'); assert.equal(await p.evaluate(() => document.activeElement.id), 'f-mobile');
+    await p.press('#f-mobile', 'Enter'); assert.equal(await p.evaluate(() => document.activeElement.id), 'save'); assert.ok(!p.reqs.some(x => x.endsWith('/api/save_card'))); assert.equal(await p.inputValue('#f-title'), '還沒要公開');
+  } finally { await u.drop(); }
+});
+test('審查：切換公開後長文字不能被切掉；桌機長名片捲得到底', async () => {
+  const u = await newUser(); const { data: c } = await save(u, LONG);
+  try {
+    const p = await open(u, 320); await p.goto(web.base); await front(p); for (const k of ['email', 'company', 'website']) { await p.locator(`[data-h=${k}]`).uncheck(); assert.ok(await p.locator('#f-' + k).evaluate(e => e.scrollHeight <= e.clientHeight + 1), k); }
+    for (let i = 0; i < 40; i++) sql(`insert into public.contacts (owner,status,fields) values ('${u.id}','kept','{"name":"客戶${i}"}')`);
+    const q = await open(u, 1280, 720); await q.goto(web.base); await front(q); await q.locator('#keptList li').nth(30).waitFor(); await q.waitForTimeout(600); await q.evaluate(() => scrollTo(0, 700)); await q.waitForTimeout(100);
+    assert.ok((await q.locator('#f-bio').boundingBox()).y < 640, '自我介紹要捲得到'); assert.ok(c.id);
+  } finally { await u.drop(); }
 });
 test('對方用不了的電話、Email、網址不能存，並標出是哪一格', async () => {
   const u = await newUser(); await save(u, { name: 'n' });
@@ -167,6 +207,7 @@ test('對方用不了的電話、Email、網址不能存，並標出是哪一格
 test('翻面：看不到的那一面不能用鍵盤選到；減少動態時照樣能翻', async () => {
   const u = await newUser(); await save(u, { name: 'n' });
   try {
+    const m = await open(u, 375); await m.goto(web.base); await front(m); assert.equal(await m.evaluate(() => document.activeElement.id), 'front', '有動畫時鍵盤位置也要跟著翻'); assert.ok(await m.getAttribute('#front', 'aria-label') && await m.getAttribute('#back', 'aria-label')); await m.waitForTimeout(450); await m.click('#save'); assert.equal(await m.evaluate(() => document.activeElement.id), 'back');
     const p = await open(u, 375, 740, { reducedMotion: 'reduce' }); await p.goto(web.base); await saved(p); assert.ok(await p.locator('#front').evaluate(e => e.inert)); assert.ok(await p.locator('#f-name').isHidden());
     await front(p); assert.ok(await p.locator('#back').evaluate(e => e.inert)); assert.ok(await p.locator('#full').isHidden()); assert.equal(await p.evaluate(() => document.activeElement.id), 'front');
     await p.waitForTimeout(450); await p.dblclick('#save'); await p.waitForTimeout(100); assert.ok(await p.locator('#flip.on').count(), '快按兩下只翻一次');
